@@ -1,4 +1,4 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>DMI-A Producción</title><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script>window.DMIA_SUPABASE={"url": "https://tcqrpdwbafdramkgewaq.supabase.co", "key": "sb_publishable_e4tLXCZVq2ro5d7115q5Mg_Yw1FYbqm"};</script><script>/* Producción DMI-A en la web: login propio y base de datos en Supabase.
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>DMI-A Producción</title><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script>window.DMIA_SUPABASE={"url": "https://tcqrpdwbafdramkgewaq.supabase.co", "key": "sb_publishable_e4tLXCZVq2ro5d7115q5Mg_Yw1FYbqm"};window.DMIA_SOLO_LECTURA=true;</script><script>/* Producción DMI-A en la web: login propio y base de datos en Supabase.
    Reemplaza las capacidades de Claude (window.claude.use) por equivalentes sobre Supabase,
    para que el programa funcione igual que dentro de Claude. */
 (function(){
@@ -293,6 +293,7 @@ details summary{cursor:pointer;font-family:var(--f-display);font-weight:600;font
 .pill-tipo{font-size:12px;color:var(--ink-3)}
 body:not(.can-edit) .adminOnly{display:none!important}
 .ro-note{margin:0}
+body.solo-lectura #tabs a[data-v="cargar"],body.solo-lectura #v-fichas [data-edit],body.solo-lectura #v-fichas [data-delask],body.solo-lectura #v-fichas button.pri{display:none!important}
 details.casa>summary{cursor:pointer}
 details.casa>summary::-webkit-details-marker{display:none}
 details.casa[open] .muted.small+span{}
@@ -432,7 +433,7 @@ const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const $ = id => document.getElementById(id);
 
 /* ---------- Estado ---------- */
-const st = { db:null, casas:[], fichas:[], cfg:{...DEF_CFG}, loaded:{casas:false,fichas:false}, casaId:null, corte:null, draft:null, editId:null, dbState:"connecting", isAdmin:false, canEdit:false, nivel:"visualizador", adm:null };
+const st = { db:null, casas:[], fichas:[], cfg:{...DEF_CFG}, loaded:{casas:false,fichas:false}, casaId:null, corte:null, draft:null, editId:null, dbState:"connecting", isAdmin:false, canEdit:false, canWrite:false, nivel:"visualizador", adm:null };
 try { st.casaId = localStorage.getItem("dmia.casa"); st.rango = +localStorage.getItem("dmia.rango")||10; } catch(e){}
 
 /* Cada fila de una ficha puede ser de una casa distinta; sin casa propia, es la casa de la ficha */
@@ -584,7 +585,7 @@ function renderResumen(){
   const diffTxt = R.diffDias>0 ? `${R.diffDias} día${R.diffDias>1?"s":""} hábil${R.diffDias>1?"es":""} después del plan` : R.diffDias<0 ? `${-R.diffDias} día${R.diffDias<-1?"s":""} hábil${R.diffDias<-1?"es":""} antes del plan` : "Coincide con el plan";
   const diffCls = R.diffDias>0? "crit" : "good";
   el.innerHTML = `
-  <div class="headline"><h1>${esc(casa.nombre)}</h1><select id="casaSel" aria-label="Casa" style="align-self:center">${casaOptions(st.casaId)}</select><span class="meta">Tipo ${esc(catName(casa.tipo))} · inicio ${fmtDY(R.inicio)} · plazo de término ${st.canEdit?`<input type="date" id="plazo" value="${esc(casa.termino||"")}" aria-label="Plazo de término de la casa">`:`<b>${casa.termino?fmtDY(casa.termino):"según rendimiento piloto"}</b>`} · datos al ${fmtDY(R.corte)}</span>${status}</div>
+  <div class="headline"><h1>${esc(casa.nombre)}</h1><select id="casaSel" aria-label="Casa" style="align-self:center">${casaOptions(st.casaId)}</select><span class="meta">Tipo ${esc(catName(casa.tipo))} · inicio ${fmtDY(R.inicio)} · plazo de término ${st.canWrite?`<input type="date" id="plazo" value="${esc(casa.termino||"")}" aria-label="Plazo de término de la casa">`:`<b>${casa.termino?fmtDY(casa.termino):"según rendimiento piloto"}</b>`} · datos al ${fmtDY(R.corte)}</span>${status}</div>
   <div class="tiles">
     <div class="tile"><span class="lbl">Kg fabricados</span><span class="v num">${kg(R.done)} <small>/ ${kg(R.total)} kg</small></span>
       <div class="bar" title="Estructura y revestimiento"><i style="width:${R.doneA/R.total*100}%;background:var(--armado)"></i><i style="width:${R.doneF/R.total*100}%;background:var(--forrado)"></i></div>
@@ -1408,14 +1409,14 @@ function marca(done,tot,col,nom){
 }
 /* Envío a obra: casas.envios = {parte: "AAAA-MM-DD"}; lo marca un administrador en la pizarra */
 function envioMarca(R,g){ const f=(R.casa.envios||{})[g];
-  if(f) return `<span class="pz-env si${st.canEdit?" btn":""}" ${st.canEdit?`role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}"`:""} title="Enviado a obra el ${fmtDY(f)}${st.canEdit?" · clic para quitar":""}"></span>`;
-  return st.canEdit? `<span class="pz-env btn" role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}" title="Marcar enviado a obra hoy"></span>` : `<span class="pz-env vacio"></span>`; }
+  if(f) return `<span class="pz-env si${st.canWrite?" btn":""}" ${st.canWrite?`role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}"`:""} title="Enviado a obra el ${fmtDY(f)}${st.canWrite?" · clic para quitar":""}"></span>`;
+  return st.canWrite? `<span class="pz-env btn" role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}" title="Marcar enviado a obra hoy"></span>` : `<span class="pz-env vacio"></span>`; }
 function renderPizarra(Rs){
   const Ps=Rs.map(R=>avancePartes(R)); const R0=P=>Rs[Ps.indexOf(P)];
   const extra=[...new Set(Ps.flatMap(P=>[...P.keys()]))].filter(g=>!PARTES.includes(g));
   const cols=[...PARTES,...extra].filter(g=>Ps.some(P=>P.has(g)));
   return `<div class="panel" style="display:grid;gap:10px">
-    <div class="row"><h2 class="grow">Pizarra de avance</h2><span class="legend" style="margin:0"><span><b style="color:var(--armado)">✓</b> Armado</span><span><b style="color:var(--forrado)">✓</b> Revestimiento</span><span><span class="pz-m part" style="--c:var(--ink-3);--p:40%;transform:scale(.8)"><b>40</b></span> % en proceso</span><span><span class="pz-env si" style="vertical-align:-2px"></span> Enviado a obra</span><span>– no aplica</span></span></div>${st.canEdit?`<p class="small muted" style="margin:0">Toca el círculo de una parte para marcarla como enviada a obra (queda con la fecha de hoy); tócalo de nuevo para quitarla.</p>`:""}
+    <div class="row"><h2 class="grow">Pizarra de avance</h2><span class="legend" style="margin:0"><span><b style="color:var(--armado)">✓</b> Armado</span><span><b style="color:var(--forrado)">✓</b> Revestimiento</span><span><span class="pz-m part" style="--c:var(--ink-3);--p:40%;transform:scale(.8)"><b>40</b></span> % en proceso</span><span><span class="pz-env si" style="vertical-align:-2px"></span> Enviado a obra</span><span>– no aplica</span></span></div>${st.canWrite?`<p class="small muted" style="margin:0">Toca el círculo de una parte para marcarla como enviada a obra (queda con la fecha de hoy); tócalo de nuevo para quitarla.</p>`:""}
     <div class="tablewrap"><table class="pz">
       <tr><th class="f">Casa</th>${cols.map(g=>`<th class="c">${esc(g)}</th>`).join("")}<th class="c">Total</th></tr>
       ${Rs.map((R,ri)=>{ const P=Ps[ri]; return `<tr><th class="f"><a href="#casas" data-pz="${esc(R.casa.id)}" title="${esc(R.casa.nombre)}">${esc(R.casa.numero||R.casa.nombre)}</a></th>${cols.map(g=>{ const o=P.get(g); if(!o) return `<td class="c muted">—</td>`;
@@ -1487,12 +1488,13 @@ function renderCasas(){
 }
 
 /* ---------- Niveles de usuario: visualizador, editor, administrador ---------- */
-function setNivel(nv){ st.nivel=nv; st.isAdmin = nv==="administrador"; st.canEdit = nv==="administrador" || nv==="editor";
-  document.body.classList.toggle("is-admin", st.isAdmin); document.body.classList.toggle("can-edit", st.canEdit); }
+function setNivel(nv){ const ro=!!window.DMIA_SOLO_LECTURA; st.nivel=nv; st.canEdit = nv==="administrador" || nv==="editor";
+  st.isAdmin = nv==="administrador" && !ro; st.canWrite = st.canEdit && !ro;
+  document.body.classList.toggle("is-admin", st.isAdmin); document.body.classList.toggle("can-edit", st.canEdit); document.body.classList.toggle("solo-lectura", ro); }
 /* El editor ve Configuración y Administración, pero sin poder cambiar nada */
 function soloLectura(id){ if(st.isAdmin || !st.canEdit) return; const el=$(id); if(!el) return;
   el.querySelectorAll("input,select,textarea,button").forEach(x=>{ if(x.matches("#admTipo,#admFilter")) return; if(x.matches("button.pri,button.danger,#pDotAdd,[data-dotdel],[data-ced],[data-cdel],#admImport,#admNew,#admDiscard,[data-rest]")) x.hidden=true; else x.disabled=true; });
-  const p=el.querySelector(".panel"); if(p && !el.querySelector(".ro-note")) p.insertAdjacentHTML("afterbegin",`<div class="notice small ro-note">Tu usuario es <b>Editor</b>: puedes ver esta pestaña, pero solo un Administrador puede cambiarla.</div>`); }
+  const p=el.querySelector(".panel"); if(p && !el.querySelector(".ro-note")) p.insertAdjacentHTML("afterbegin", window.DMIA_SOLO_LECTURA ? `<div class="notice small ro-note">Esta página es una copia de solo lectura del programa en Claude. Los cambios se hacen allá.</div>` : `<div class="notice small ro-note">Tu usuario es <b>Editor</b>: puedes ver esta pestaña, pero solo un Administrador puede cambiarla.</div>`); }
 { const _a=renderAdmin, _o=renderObras, _t=admDrawTable, _h=admLoadHist;
   renderAdmin=function(){ _a(); soloLectura("v-admin"); if(window.DMIA_EXTRA_ADMIN && st.dbState==="ok" && st.canEdit) window.DMIA_EXTRA_ADMIN($("v-admin")); };
   renderObras=function(){ _o(); soloLectura("v-obras"); };
@@ -1503,7 +1505,7 @@ function soloLectura(id){ if(st.isAdmin || !st.canEdit) return; const el=$(id); 
 const VIEWS=["produccion","casas","detalle","rendimientos","cargar","fichas","obras","admin"];
 const SECTION={produccion:"v-prod",casas:"v-casas",detalle:"v-resumen",rendimientos:"v-rend",cargar:"v-cargar",fichas:"v-fichas",obras:"v-obras",admin:"v-admin"};
 const READER_VIEWS=["produccion","casas","detalle"];
-function view(){ let h=location.hash.slice(1); if(h==="resumen") h="detalle"; if(!VIEWS.includes(h)) return "produccion"; return (st.canEdit||READER_VIEWS.includes(h))? h : "produccion"; }
+function view(){ let h=location.hash.slice(1); if(h==="resumen") h="detalle"; if(!VIEWS.includes(h)) return "produccion"; if(h==="cargar" && window.DMIA_SOLO_LECTURA) return "fichas"; return (st.canEdit||READER_VIEWS.includes(h))? h : "produccion"; }
 function render(){
   const v=view();
   document.querySelectorAll("[data-view]").forEach(s=>s.hidden = s.id!==SECTION[v]);
