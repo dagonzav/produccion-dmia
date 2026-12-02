@@ -1429,7 +1429,7 @@ function renderCasas(){
   const el=$("v-casas");
   if(st.dbState!=="ok"){ el.innerHTML=statePanel(); return; }
   if(!st.casas.length){ el.innerHTML=`<div class="panel empty"><h2>No hay casas</h2><a class="adminOnly" href="#obras"><button class="pri">Agregar una casa</button></a></div>`; return; }
-  const Rs=st.casas.map(c=>computeCasa(c)); st.openCasas ||= new Set();
+  const Rs=[...st.casas].sort((a,b)=>(b.creado||0)-(a.creado||0)).map(c=>computeCasa(c)); /* última casa ingresada primero */ st.openCasas ||= new Set();
   el.innerHTML=`<style>
     table.pz{border-collapse:collapse;width:auto;min-width:100%}
     table.pz th,table.pz td{border-bottom:1px solid var(--line);padding:8px 10px}
