@@ -445,9 +445,11 @@ const fichaCasas = fi => [...new Set((fi.items||[]).map(it=>itemCasa(fi,it)))];
    Instalación de ventanas (equipo de revestimiento): cfg.minVentana minutos por ventana marcada en la ficha (columna Ventana).
    Sus horas se descuentan de las horas del día antes de repartir el resto entre los paneles, así kg/h y m²/h miden solo paneles. */
 let _XT=null;
+/* Horas de escalera 3D por tipo de casa (cfg.hEscalera3DTipo {TIPO:h}); sin valor para el tipo, cfg.hEscalera3D. Elvis 09-12: Tenglo 5 h */
+function hEscDe(t){ const m=st.cfg.hEscalera3DTipo||{}, v=m[t]; return Math.max(0, Number(v!=null&&v!==""? v : st.cfg.hEscalera3D)||0); }
 function extrasMap(){
   if(_XT && _XT.f===st.fichas && _XT.c===st.cfg && _XT.k===CAT && _XT.n===st.casas) return _XT.m;
-  const hE=Math.max(0,Number(st.cfg.hEscalera3D)||0), hV=Math.max(0,Number(st.cfg.minVentana)||0)/60;
+  const hV=Math.max(0,Number(st.cfg.minVentana)||0)/60;
   const casas=new Map(st.casas.map(c=>[c.id,c])), totE={};
   for(const t of Object.keys(CAT)){ totE[t]=0; for(const [tipo,,q,a] of CAT[t]) if(parteDe(tipo)==="Escalera") totE[t]+=q*a; }
   const seenE=new Map(), seenV=new Map(), m=new Map(), get=(f,c)=>{ const k=f+"|"+c; return m.get(k)||m.set(k,{esc:0,nv:0,hE:0,hV:0}).get(k); };
@@ -458,7 +460,7 @@ function extrasMap(){
     if(it.v){ const p=seenV.get(k)||0, ok=Math.min(q,mm.q-p); if(ok>0){ seenV.set(k,p+ok); get(fi.fecha,c.id).nv+=ok; } }
     if(it.e && totE[c.tipo]>0 && mm.a>0 && parteDe(mm.tipo)==="Escalera"){ const p=seenE.get(k)||0, ok=Math.min(q,mm.q-p); if(ok>0){ seenE.set(k,p+ok); get(fi.fecha,c.id).esc+=ok*mm.a/totE[c.tipo]; } }
   } }
-  for(const x of m.values()){ x.hE=x.esc*hE; x.hV=x.nv*hV; }
+  for(const [k,x] of m){ const c=casas.get(k.split("|")[1]); x.hE=x.esc*hEscDe(c&&c.tipo); x.hV=x.nv*hV; }
   _XT={f:st.fichas,c:st.cfg,k:CAT,n:st.casas,m}; return m;
 }
 /* Tareas extra de un día (de una casa o de todo el taller): esc = escaleras 3D (fracción), nv = ventanas, hE/hV = horas de equipo */
@@ -523,7 +525,7 @@ function computeCasa(casa){
   const pendA = totA-doneA, pendF = totF-doneF;
   /* Escalera 3D pendiente (tarea extra del armado) */
   const escDone = Math.min(1, daily.reduce((s,d)=>s+(d.esc||0),0)), tieneEsc = cat.some(r=>parteDe(r[0])==="Escalera" && r[3]>0);
-  const hEscPend = tieneEsc? (1-escDone)*Math.max(0,Number(cfg.hEscalera3D)||0) : 0;
+  const hEscPend = tieneEsc? (1-escDone)*hEscDe(casa.tipo) : 0;
   const horasPend = pendA/rateA + pendF/rateF + hEscPend;
   const diasPend = horasPend/hd;
   const fechaProy = diasPend<=0 ? (daily.length? daily[daily.length-1].fecha: corte) : addWorkdays(corte, Math.ceil(diasPend-1e-9), cfg);
@@ -984,7 +986,7 @@ function renderObras(){
       <label>Horas efectivas por día<input type="number" step="0.5" min="1" id="pHoras" value="${cfg.horasDia}"></label>
       <label>Horas efectivas del sábado<input type="number" step="0.5" min="0.5" id="pHorasSab" value="${cfg.horasSabado||5}"></label>
       <label>Revestimiento más lento que armado (factor)<input type="number" step="0.05" min="0" id="pFactor" value="${cfg.factorForrado}"></label>
-      <label>Armado de escalera 3D (horas de equipo por escalera)<input type="number" step="0.25" min="0" id="pHEsc" value="${cfg.hEscalera3D??4}"></label>
+      ${tiposList().map(t=>`<label>Armado de escalera 3D ${esc(catName(t))} (horas de equipo por escalera)<input type="number" step="0.25" min="0" data-hesc="${esc(t)}" value="${hEscDe(t)}"></label>`).join("")}
       <label>Instalación de ventana (minutos por ventana)<input type="number" step="1" min="0" id="pMinV" value="${cfg.minVentana??25}"></label>
       <div style="grid-column:1/-1;display:grid;gap:6px"><span class="small" style="color:var(--ink-2)">Personas en el equipo (desde cada fecha)</span><div id="pDot" style="display:grid;gap:6px">${(dotacionList().length?dotacionList():[{desde:"",personas:cfg.personas||7}]).map(x=>dotRow(x.desde,x.personas)).join("")}</div><div class="row"><button type="button" id="pDotAdd">Agregar cambio de dotación</button><span class="small muted">Cada día usa la dotación vigente en su fecha. Sin fecha = desde el inicio.</span></div></div>
       <label>Kg por m² de revestimiento (solo si un elemento no tiene m²)<input type="number" step="0.01" min="0.1" id="pKgM2" value="${cfg.kgM2Rev||8.38}"></label>
@@ -1011,7 +1013,7 @@ function renderObras(){
     const sinKg=$("pSinKg").value.split(/[,;]+/).map(s=>s.trim()).filter(Boolean);
     const dot=[...el.querySelectorAll("[data-dot]")].map(r=>{ const [d,n]=r.querySelectorAll("input"); return {desde:d.value||"2000-01-01", personas:Math.max(1,Math.round(+n.value||7))}; }).sort((a,b)=>a.desde<b.desde?-1:1);
     let pHoy=dot[0].personas; for(const x of dot) if(x.desde<=todayS()) pHoy=x.personas;
-    const doc={horasDia:Math.max(1,+$("pHoras").value||7), horasSabado:Math.max(0.5,+$("pHorasSab").value||5), factorForrado:Math.max(0,+$("pFactor").value||0), sabado:$("pSab").value==="1", feriados:fer, sinForrado:sinF, sinKgTipos:sinKg, personas:pHoy, dotacion:dot, kgM2Rev:(+$("pKgM2").value>0? +$("pKgM2").value : 8.38), hEscalera3D:Math.max(0,+$("pHEsc").value||0), minVentana:Math.max(0,+$("pMinV").value||0)};
+    const doc={horasDia:Math.max(1,+$("pHoras").value||7), horasSabado:Math.max(0.5,+$("pHorasSab").value||5), factorForrado:Math.max(0,+$("pFactor").value||0), sabado:$("pSab").value==="1", feriados:fer, sinForrado:sinF, sinKgTipos:sinKg, personas:pHoy, dotacion:dot, kgM2Rev:(+$("pKgM2").value>0? +$("pKgM2").value : 8.38), hEscalera3D:(Number(cfg.hEscalera3D)>=0? Number(cfg.hEscalera3D) : 4), hEscalera3DTipo:Object.fromEntries([...el.querySelectorAll("[data-hesc]")].map(i=>[i.dataset.hesc, Math.max(0,+i.value||0)])), minVentana:Math.max(0,+$("pMinV").value||0)};
     try{ await st.db.collection("config").doc("general").set(doc); toast("Parámetros guardados"); }catch(e){ toast("No se pudo guardar: "+(e.message||e.code)); } };
 }
 
@@ -1251,9 +1253,9 @@ function computeRend(){
   const casasR=st.casas.map(c=>{ const x=CS.get(c.id)||{a:0,f:0,fm:0,h:0,hh:0,dias:new Set()}; const d=[...x.dias].sort(); const C=computeCasa(c);
     return {casa:c, nd:d.length, ini:d[0]||null, fin:d[d.length-1]||null, h:x.h, hh:x.hh, a:x.a, fm:x.fm, avance:C.avance, done:C.avance>=1}; })
     .sort((x,y)=>(x.ini||"9")<(y.ini||"9")?-1:(x.ini||"9")>(y.ini||"9")?1:0);
-  const hEsc=Math.max(0,Number(cfg.hEscalera3D)||0), minV=Math.max(0,Number(cfg.minVentana)||0);
+  const minV=Math.max(0,Number(cfg.minVentana)||0);
   const tieneEsc=t=>(CAT[t]||[]).some(r=>parteDe(r[0])==="Escalera" && r[3]>0);
-  return {rows,tipos,catKg,est,hd,per,hhDia,totDias,totHH,totHHx,casasR,rg,fMin,fMax,XT,hEsc,minV,tieneEsc};
+  return {rows,tipos,catKg,est,hd,per,hhDia,totDias,totHH,totHHx,casasR,rg,fMin,fMax,XT,minV,tieneEsc};
 }
 function renderRend(){
   const el=$("v-rend");
@@ -1265,11 +1267,11 @@ function renderRend(){
   /* Totales del taller: kg/h y m²/h con las horas de equipo de todos los días */
   const T=R.rows.reduce((s,r)=>({a:s.a+r.a,fm:s.fm+r.fm,f:s.f+r.f,eA:s.eA+r.eA,eF:s.eF+r.eF,hA:s.hA+r.hA,hF:s.hF+r.hF}),{a:0,fm:0,f:0,eA:0,eF:0,hA:0,hF:0});
   const kghT=T.eA>0?T.a/T.eA:null, m2hT=T.eF>0?T.fm/T.eF:null;
-  const casaTot=t0? R.rows.reduce((s,r)=>{ const e=R.est(t0,r); return s+(e?e.h:0); },0) + (R.tieneEsc(t0)? R.hEsc*R.per : 0) : 0;
+  const casaTot=t0? R.rows.reduce((s,r)=>{ const e=R.est(t0,r); return s+(e?e.h:0); },0) + (R.tieneEsc(t0)? hEscDe(t0)*R.per : 0) : 0;
   const nC=4+2*R.tipos.length+5;
   const X=R.XT, nf1u=v=>nf1.format(v), escN=v=>Math.abs(v-Math.round(v))<0.05? nf0.format(Math.round(v)) : nf1u(v);
   const filaX=`<tr class="sub"><td colspan="${nC}">Tareas extra (no se miden en kg; sus horas se descuentan antes de calcular kg/h y m²/h)</td></tr>
-    <tr><td><b>Armado escalera 3D</b><div class="small muted">${nf1u(R.hEsc)} h por escalera</div></td><td class="r">${X.diasE.size||"—"}</td><td class="r">${X.esc>0?`${escN(X.esc)} esc.`:"—"}</td><td class="r">${X.eE>0?nf1u(X.eE):"—"}</td><td class="r muted">—</td><td class="r">—</td><td class="r">—</td><td class="r muted">—</td><td class="r">${X.hE>0?hh(X.hE):"—"}</td>${R.tipos.map(t=>R.tieneEsc(t)?`<td class="r">${hh(R.hEsc*R.per)}</td><td class="r">${nf1u(R.hEsc*R.per/R.hhDia)}</td>`:`<td class="r muted">—</td><td class="r muted">—</td>`).join("")}</tr>
+    <tr><td><b>Armado escalera 3D</b><div class="small muted">${R.tipos.map(t=>`${esc(catName(t))} ${nf1u(hEscDe(t))} h`).join(" · ")} por escalera</div></td><td class="r">${X.diasE.size||"—"}</td><td class="r">${X.esc>0?`${escN(X.esc)} esc.`:"—"}</td><td class="r">${X.eE>0?nf1u(X.eE):"—"}</td><td class="r muted">—</td><td class="r">—</td><td class="r">—</td><td class="r muted">—</td><td class="r">${X.hE>0?hh(X.hE):"—"}</td>${R.tipos.map(t=>R.tieneEsc(t)?`<td class="r">${hh(hEscDe(t)*R.per)}</td><td class="r">${nf1u(hEscDe(t)*R.per/R.hhDia)}</td>`:`<td class="r muted">—</td><td class="r muted">—</td>`).join("")}</tr>
     <tr><td><b>Instalación de ventanas</b><div class="small muted">${nf0.format(R.minV)} min por ventana</div></td><td class="r">${X.diasV.size||"—"}</td><td class="r">—</td><td class="r">—</td><td class="r muted">—</td><td class="r">${X.nv>0?`${nf0.format(X.nv)} vent.`:"—"}</td><td class="r">${X.eV>0?nf1u(X.eV):"—"}</td><td class="r muted">—</td><td class="r">${X.hV>0?hh(X.hV):"—"}</td>${R.tipos.map(()=>`<td class="r muted">—</td><td class="r muted">—</td>`).join("")}</tr>`;
   const fila=r=>`<tr><td><b>${esc(r.g)}</b></td><td class="r">${r.nd||"—"}</td>
     <td class="r">${r.a>0?kg(r.a):"—"}</td><td class="r">${r.eA>0?nf1.format(r.eA):"—"}</td><td class="r key ka">${r.kgh==null?dash:nf1.format(r.kgh)}</td>
@@ -1304,7 +1306,7 @@ function renderRend(){
     ${main.map(fila).join("")}
     ${otros.length?`<tr class="sub"><td colspan="${nC}">Otros elementos</td></tr>${otros.map(fila).join("")}`:""}
     ${filaX}
-    <tr class="tot"><td>Total taller</td><td class="r">${R.totDias}</td><td class="r">${kg(T.a)}</td><td class="r">${nf1.format(T.eA)}</td><td class="r key ka">${kghT==null?dash:nf1.format(kghT)}</td><td class="r">${fm2(T.fm)}</td><td class="r">${nf1.format(T.eF)}</td><td class="r key kf">${m2hT==null?dash:nf2.format(m2hT)}</td><td class="r">${hh(T.hA+T.hF+X.hE+X.hV)}</td>${R.tipos.map(t=>{ const c=R.rows.reduce((s,r)=>{ const e=R.est(t,r); return s+(e?e.h:0); },0)+(R.tieneEsc(t)? R.hEsc*R.per : 0); return `<td class="r">${hh(c)}</td><td class="r">${nf1.format(c/R.hhDia)}</td>`; }).join("")}</tr>
+    <tr class="tot"><td>Total taller</td><td class="r">${R.totDias}</td><td class="r">${kg(T.a)}</td><td class="r">${nf1.format(T.eA)}</td><td class="r key ka">${kghT==null?dash:nf1.format(kghT)}</td><td class="r">${fm2(T.fm)}</td><td class="r">${nf1.format(T.eF)}</td><td class="r key kf">${m2hT==null?dash:nf2.format(m2hT)}</td><td class="r">${hh(T.hA+T.hF+X.hE+X.hV)}</td>${R.tipos.map(t=>{ const c=R.rows.reduce((s,r)=>{ const e=R.est(t,r); return s+(e?e.h:0); },0)+(R.tieneEsc(t)? hEscDe(t)*R.per : 0); return `<td class="r">${hh(c)}</td><td class="r">${nf1.format(c/R.hhDia)}</td>`; }).join("")}</tr>
   </table></div></div>
   <div class="panel" style="display:grid;gap:10px"><h2>Días y horas por casa</h2>
     <div class="tablewrap"><table class="num">
@@ -1314,7 +1316,7 @@ function renderRend(){
     </table></div>
     <p class="small muted" style="margin:0">Horas efectivas = horas de equipo dedicadas a la casa. Cuando el mismo día se trabajó en varias casas, las horas del día (${nf1.format(R.hd)} h; sábado ${nf1.format(horasEn("2026-11-21"))} h) se reparten entre ellas según sus kg (el revestimiento pesa ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces). Días equivalentes = horas efectivas ÷ ${nf1.format(R.hd)} h. Días con producción = días con ficha de esa casa, aunque se haya compartido el día con otra. HH = horas efectivas × personas de cada día.</p>
   </div>
-  <p class="small muted">kg/h y m²/h son horas de equipo (todo el equipo trabajando): las ${nf1.format(R.hd)} h de cada día se reparten entre los elementos fabricados ese día según sus kg (sábados: ${nf1.format(horasEn("2026-11-21"))} h), con el revestimiento pesando ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces la estructura, igual que en el resto del programa. HH = horas de equipo × personas de ese día. Casa completa = kg del catálogo ÷ rendimiento real, con la dotación actual; donde aún no hay producción se usa el rendimiento piloto. Los tipos que no suman kg (${esc((st.cfg.sinKgTipos||[]).join(", ")||"ninguno")}) no se consideran. Antes de repartir, se descuentan las tareas extra: armado de la escalera 3D (${nf1.format(R.hEsc)} h por escalera, en los días en que se arma la escalera, según sus kg) e instalación de ventanas (${nf0.format(R.minV)} min por cada ventana marcada en la ficha). Casa completa incluye la escalera 3D; las ventanas no, porque aún no hay un total de ventanas por casa. Personas, horas por día y tiempos de tareas extra se cambian en Configuración.</p>`;
+  <p class="small muted">kg/h y m²/h son horas de equipo (todo el equipo trabajando): las ${nf1.format(R.hd)} h de cada día se reparten entre los elementos fabricados ese día según sus kg (sábados: ${nf1.format(horasEn("2026-11-21"))} h), con el revestimiento pesando ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces la estructura, igual que en el resto del programa. HH = horas de equipo × personas de ese día. Casa completa = kg del catálogo ÷ rendimiento real, con la dotación actual; donde aún no hay producción se usa el rendimiento piloto. Los tipos que no suman kg (${esc((st.cfg.sinKgTipos||[]).join(", ")||"ninguno")}) no se consideran. Antes de repartir, se descuentan las tareas extra: armado de la escalera 3D (${R.tipos.map(t=>`${esc(catName(t))} ${nf1.format(hEscDe(t))} h`).join(", ")} por escalera, en los días en que se arma la escalera, según sus kg) e instalación de ventanas (${nf0.format(R.minV)} min por cada ventana marcada en la ficha). Casa completa incluye la escalera 3D; las ventanas no, porque aún no hay un total de ventanas por casa. Personas, horas por día y tiempos de tareas extra se cambian en Configuración.</p>`;
   const setR=(d,h)=>{ st.rendRango={d:d||"",h:h||""}; renderRend(); };
   $("rgD").onchange=e=>setR(e.target.value, R.rg.h); $("rgH").onchange=e=>setR(R.rg.d, e.target.value);
   el.querySelectorAll("[data-rg]").forEach(b=>b.onclick=()=>{ const k=b.dataset.rg, hoy=todayS();
