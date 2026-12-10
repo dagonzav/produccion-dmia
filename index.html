@@ -1339,9 +1339,9 @@ function chartGlobal(box, G, n){
   const ds=G.daily.slice(-n); if(!ds.length){ box.innerHTML=`<div class="empty small">Aún no hay fichas registradas.</div>`; return; }
   const W=900,H=280,L=48,Rm=12,T=14,B=30, iw=W-L-Rm, ih=H-T-B;
   const avg = ds.reduce((s,d)=>s+d.a+d.f,0)/ds.length;
-  const max=Math.max(...ds.map(d=>d.a+d.f), avg)*1.12;
-  const p=Math.pow(10,Math.floor(Math.log10(max/4))); let nice=10*p; for(const m of [1,2,2.5,5,10]) if(m*p*4>=max){ nice=m*p; break; }
-  const top=nice*Math.ceil(max/nice), Y=v=>T+ih*(1-v/top), bw=Math.min(40, iw/ds.length*0.62), X=i=>L+iw*(i+.5)/ds.length;
+  /* Escala fija pedida por Elvis (10-12): tope 2.500 kg, líneas cada 500 (si un día supera el tope, se amplía de 500 en 500) */
+  const max=Math.max(...ds.map(d=>d.a+d.f), avg), nice=500;
+  const top=Math.max(2500, nice*Math.ceil(max/nice)), Y=v=>T+ih*(1-v/top), bw=Math.min(40, iw/ds.length*0.62), X=i=>L+iw*(i+.5)/ds.length;
   let g=""; for(let v=0; v<=top+1e-6; v+=nice) g+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${kg(v)}</text>`;
   const step=Math.max(1,Math.ceil(ds.length/12));
   ds.forEach((d,i)=>{ const x=X(i)-bw/2, ya=Y(d.a), yf=Y(d.a+d.f);
