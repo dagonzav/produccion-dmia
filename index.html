@@ -1377,7 +1377,9 @@ function chartTend(box, G, n){
     const W=900,H=200,L=48,Rm=12,T=22,B=26, iw=W-L-Rm, ih=H-T-B;
     const max=Math.max(1e-6,...dv.filter(v=>v!=null),...S.m.filter(v=>v!=null))*1.12;
     const p=Math.pow(10,Math.floor(Math.log10(max/4))); let nice=10*p; for(const m of [1,2,2.5,5,10]) if(m*p*4>=max){ nice=m*p; break; }
-    const top=nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
+    /* Armado: escala fija pedida por Elvis (10-12), tope 450 kg/h con líneas cada 50 (se amplía de 50 en 50 si un día lo supera) */
+    if(S.k==="kgh") nice=50;
+    const top=S.k==="kgh"? Math.max(450, 50*Math.ceil(max/1.12/50)) : nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
     const yl=v=> nice<1? new Intl.NumberFormat("es-CL",{maximumFractionDigits:2}).format(v) : nf0.format(v);
     let g=`<text x="${L}" y="12" style="font-weight:600;fill:var(--ink-2)">${S.nom} (${S.u})</text>`;
     for(let v=0; v<=top+1e-6; v+=nice) g+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${yl(v)}</text>`;
