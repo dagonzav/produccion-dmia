@@ -466,9 +466,12 @@ function extrasMap(){
 /* Tareas extra de un día (de una casa o de todo el taller): esc = escaleras 3D (fracción), nv = ventanas, hE/hV = horas de equipo */
 function extrasEn(fecha,casaId){ const m=extrasMap(); if(casaId) return m.get(fecha+"|"+casaId)||{esc:0,nv:0,hE:0,hV:0};
   const o={esc:0,nv:0,hE:0,hV:0}; for(const [k,x] of m) if(k.startsWith(fecha+"|")){ o.esc+=x.esc; o.nv+=x.nv; o.hE+=x.hE; o.hV+=x.hV; } return o; }
-/* Reparto de las horas de un día: primero las tareas extra (si superan el día, se acotan), el resto entre armado y revestimiento según kg (revestimiento pesa 1+factor) */
-function repartoDia(h,a,f,x){ const wF=1+(Number(st.cfg.factorForrado)||0), xe=x?x.hE||0:0, xv=x?x.hV||0:0, sc=xe+xv>h? h/(xe+xv):1, hE=xe*sc, hV=xv*sc, hr=h-hE-hV, den=a+wF*f;
-  return {hA:den>0? hr*a/den:0, hF:den>0? hr*wF*f/den:0, hE, hV, hr, den}; }
+/* Horas de un día por equipo (Elvis 10-12: kg/h de armado solo con kg de armado). Armado y revestimiento trabajan en paralelo,
+   cada uno con las horas del día: armado = horas − escalera 3D (si hubo armado), revestimiento = horas − ventanas (si hubo revestimiento).
+   Para repartir HH y horas por casa se usa además el reparto ponderado del día (wE, wV, hr, den: revestimiento pesa 1+factor) */
+function repartoDia(h,a,f,x){ const wF=1+(Number(st.cfg.factorForrado)||0), xe=x?x.hE||0:0, xv=x?x.hV||0:0;
+  const hE=Math.min(h,xe), hV=Math.min(h,xv), sc=xe+xv>h? h/(xe+xv):1, wE=xe*sc, wV=xv*sc, hr=h-wE-wV, den=a+wF*f;
+  return {hA:a>0? h-hE:0, hF:f>0? h-hV:0, hE, hV, wE, wV, hr, den}; }
 
 /* ---------- Cálculo de una casa ---------- */
 function computeCasa(casa){
@@ -526,7 +529,8 @@ function computeCasa(casa){
   /* Escalera 3D pendiente (tarea extra del armado) */
   const escDone = Math.min(1, daily.reduce((s,d)=>s+(d.esc||0),0)), tieneEsc = cat.some(r=>parteDe(r[0])==="Escalera" && r[3]>0);
   const hEscPend = tieneEsc? (1-escDone)*hEscDe(casa.tipo) : 0;
-  const horasPend = pendA/rateA + pendF/rateF + hEscPend;
+  /* Armado y revestimiento en paralelo: manda el equipo que más horas necesita */
+  const horasPend = Math.max(pendA/rateA + hEscPend, pendF/rateF);
   const diasPend = horasPend/hd;
   const fechaProy = diasPend<=0 ? (daily.length? daily[daily.length-1].fecha: corte) : addWorkdays(corte, Math.ceil(diasPend-1e-9), cfg);
   const diffDias = fechaProy>termino ? workdaysBetween(addDays(termino,1),fechaProy,cfg) : -workdaysBetween(addDays(fechaProy,1),termino,cfg);
@@ -642,7 +646,7 @@ function renderResumen(){
         <tr><td>Horas pendientes</td><td class="r">${nf1.format(R.pendA/R.rateA)}</td><td class="r">${nf1.format(R.pendF/R.rateF)}</td></tr>
       </table></div>
       <p class="small" style="margin:0">Promedio real: <b class="num">${kg(R.kgDia)} kg/día</b> (${nf1.format(R.kghReal)} kg/h con ${R.cfg.horasDia} h efectivas). Faltan <b class="num">${nf1.format(Math.max(0,R.diasPend))} días hábiles</b> de trabajo al rendimiento usado.</p>
-      <p class="small muted" style="margin:0">Las horas de cada día se reparten entre estructura y revestimiento con el mismo criterio de la planilla piloto: el revestimiento pesa ${nf1.format(1+R.cfg.factorForrado)} veces. Si aún no hay revestimiento registrado, se usa el rendimiento piloto (${esc(R.pil.ref)}).</p>
+      <p class="small muted" style="margin:0">Armado y revestimiento son equipos que trabajan en paralelo: cada uno cuenta las horas del día, menos la escalera 3D (armado) o las ventanas (revestimiento). Las horas pendientes de la casa son las del equipo que más necesita. Si aún no hay revestimiento registrado, se usa el rendimiento piloto (${esc(R.pil.ref)}).</p>
     </div>
     <div class="panel" style="display:grid;gap:10px">
       <h2>Avance por tipo de elemento</h2>
@@ -1234,10 +1238,10 @@ function computeRend(){
   let totHH=0, totHHx=0; for(const fecha of fechasX){ if(!inR(fecha)) continue; const list=days.get(fecha)||[];
     const X=extrasEn(fecha), sa=list.reduce((s,x)=>s+x.a,0), sf=list.reduce((s,x)=>s+x.f,0), den=sa+w*sf; if(den<=0 && X.hE+X.hV<=0) continue;
     const hD=horasEn(fecha), pD=personasEn(fecha), hhD=hD*pD, RD=repartoDia(hD,sa,sf,X), hr=RD.hr; totHH+=hhD; if(D(fecha).getUTCDay()===6) totHHx+=hhD;
-    XT.esc+=X.esc; XT.nv+=X.nv; XT.eE+=RD.hE; XT.eV+=RD.hV; XT.hE+=RD.hE*pD; XT.hV+=RD.hV*pD; if(X.esc>0) XT.diasE.add(fecha); if(X.nv>0) XT.diasV.add(fecha);
-    const sx=X.hE+X.hV>0? (RD.hE+RD.hV)/(X.hE+X.hV) : 0;
+    XT.esc+=X.esc; XT.nv+=X.nv; XT.eE+=RD.hE; XT.eV+=RD.hV; XT.hE+=RD.wE*pD; XT.hV+=RD.wV*pD; if(X.esc>0) XT.diasE.add(fecha); if(X.nv>0) XT.diasV.add(fecha);
+    const sx=X.hE+X.hV>0? (RD.wE+RD.wV)/(X.hE+X.hV) : 0;
     for(const c of st.casas){ const xc=extrasEn(fecha,c.id), hx=(xc.hE+xc.hV)*sx; if(hx>0){ const cc=cget(c.id); cc.h+=hx; cc.hh+=hx*pD; cc.dias.add(fecha); } }
-    if(den>0) for(const x of list){ const r=get(x.g); r.a+=x.a; r.f+=x.f; r.fm+=x.fm; r.hA+=hr*pD*x.a/den; r.hF+=hr*pD*w*x.f/den; r.eA+=hr*x.a/den; r.eF+=hr*w*x.f/den; r.dias.add(fecha);
+    if(den>0) for(const x of list){ const r=get(x.g); r.a+=x.a; r.f+=x.f; r.fm+=x.fm; r.hA+=hr*pD*x.a/den; r.hF+=hr*pD*w*x.f/den; r.eA+=sa>0? RD.hA*x.a/sa:0; r.eF+=sf>0? RD.hF*x.f/sf:0; r.dias.add(fecha); /* horas de cada equipo, repartidas entre partes según sus kg */
       const cc=cget(x.c); cc.a+=x.a; cc.f+=x.f; cc.fm+=x.fm; cc.h+=hr*(x.a+w*x.f)/den; cc.hh+=hr*pD*(x.a+w*x.f)/den; cc.dias.add(fecha); } }
   /* kg por casa de cada grupo, según el catálogo de cada tipo de casa en uso */
   const tipos=[...new Set(st.casas.map(c=>c.tipo))].filter(t=>CAT[t]);
@@ -1316,7 +1320,7 @@ function renderRend(){
     </table></div>
     <p class="small muted" style="margin:0">Horas efectivas = horas de equipo dedicadas a la casa. Cuando el mismo día se trabajó en varias casas, las horas del día (${nf1.format(R.hd)} h; sábado ${nf1.format(horasEn("2026-11-21"))} h) se reparten entre ellas según sus kg (el revestimiento pesa ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces). Días equivalentes = horas efectivas ÷ ${nf1.format(R.hd)} h. Días con producción = días con ficha de esa casa, aunque se haya compartido el día con otra. HH = horas efectivas × personas de cada día.</p>
   </div>
-  <p class="small muted">kg/h y m²/h son horas de equipo (todo el equipo trabajando): las ${nf1.format(R.hd)} h de cada día se reparten entre los elementos fabricados ese día según sus kg (sábados: ${nf1.format(horasEn("2026-11-21"))} h), con el revestimiento pesando ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces la estructura, igual que en el resto del programa. HH = horas de equipo × personas de ese día. Casa completa = kg del catálogo ÷ rendimiento real, con la dotación actual; donde aún no hay producción se usa el rendimiento piloto. Los tipos que no suman kg (${esc((st.cfg.sinKgTipos||[]).join(", ")||"ninguno")}) no se consideran. Antes de repartir, se descuentan las tareas extra: armado de la escalera 3D (${R.tipos.map(t=>`${esc(catName(t))} ${nf1.format(hEscDe(t))} h`).join(", ")} por escalera, en los días en que se arma la escalera, según sus kg) e instalación de ventanas (${nf0.format(R.minV)} min por cada ventana marcada en la ficha). Casa completa incluye la escalera 3D; las ventanas no, porque aún no hay un total de ventanas por casa. Personas, horas por día y tiempos de tareas extra se cambian en Configuración.</p>`;
+  <p class="small muted">kg/h = kg de armado ÷ horas del equipo de armado; m²/h = m² revestidos ÷ horas del equipo de revestimiento. Los dos equipos trabajan en paralelo y cada uno cuenta las ${nf1.format(R.hd)} h de los días en que produjo (sábados: ${nf1.format(horasEn("2026-11-21"))} h), repartidas entre las partes según sus kg. HH usadas = HH del día (personas × horas) repartidas entre armado y revestimiento según sus kg, con el revestimiento pesando ${nf1.format(1+(Number(st.cfg.factorForrado)||0))} veces la estructura. Casa completa = kg del catálogo ÷ rendimiento real, con la dotación actual; donde aún no hay producción se usa el rendimiento piloto. Los tipos que no suman kg (${esc((st.cfg.sinKgTipos||[]).join(", ")||"ninguno")}) no se consideran. A cada equipo se le descuentan sus tareas extra: armado de la escalera 3D (${R.tipos.map(t=>`${esc(catName(t))} ${nf1.format(hEscDe(t))} h`).join(", ")} por escalera, en los días en que se arma la escalera, según sus kg) e instalación de ventanas (${nf0.format(R.minV)} min por cada ventana marcada en la ficha). Casa completa incluye la escalera 3D; las ventanas no, porque aún no hay un total de ventanas por casa. Personas, horas por día y tiempos de tareas extra se cambian en Configuración.</p>`;
   const setR=(d,h)=>{ st.rendRango={d:d||"",h:h||""}; renderRend(); };
   $("rgD").onchange=e=>setR(e.target.value, R.rg.h); $("rgH").onchange=e=>setR(R.rg.d, e.target.value);
   el.querySelectorAll("[data-rg]").forEach(b=>b.onclick=()=>{ const k=b.dataset.rg, hoy=todayS();
@@ -1377,9 +1381,9 @@ function chartTend(box, G, n){
     const W=900,H=200,L=48,Rm=12,T=22,B=26, iw=W-L-Rm, ih=H-T-B;
     const max=Math.max(1e-6,...dv.filter(v=>v!=null),...S.m.filter(v=>v!=null))*1.12;
     const p=Math.pow(10,Math.floor(Math.log10(max/4))); let nice=10*p; for(const m of [1,2,2.5,5,10]) if(m*p*4>=max){ nice=m*p; break; }
-    /* Armado: escala fija pedida por Elvis (10-12), tope 450 kg/h con líneas cada 50 (se amplía de 50 en 50 si un día lo supera) */
+    /* Armado: líneas cada 50 kg/h (Elvis 10-12); tope según los datos, mínimo 200 */
     if(S.k==="kgh") nice=50;
-    const top=S.k==="kgh"? Math.max(450, 50*Math.ceil(max/1.12/50)) : nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
+    const top=S.k==="kgh"? Math.max(200, 50*Math.ceil(max/50)) : nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
     const yl=v=> nice<1? new Intl.NumberFormat("es-CL",{maximumFractionDigits:2}).format(v) : nf0.format(v);
     let g=`<text x="${L}" y="12" style="font-weight:600;fill:var(--ink-2)">${S.nom} (${S.u})</text>`;
     for(let v=0; v<=top+1e-6; v+=nice) g+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${yl(v)}</text>`;
