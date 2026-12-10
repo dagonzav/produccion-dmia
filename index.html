@@ -1480,7 +1480,12 @@ function renderCasas(){
   const el=$("v-casas");
   if(st.dbState!=="ok"){ el.innerHTML=statePanel(); return; }
   if(!st.casas.length){ el.innerHTML=`<div class="panel empty"><h2>No hay casas</h2><a class="adminOnly" href="#obras"><button class="pri">Agregar una casa</button></a></div>`; return; }
-  const Rs=[...st.casas].sort((a,b)=>(b.creado||0)-(a.creado||0)).map(c=>computeCasa(c)); /* última casa ingresada primero */ st.openCasas ||= new Set();
+  const RsAll=[...st.casas].sort((a,b)=>(b.creado||0)-(a.creado||0)).map(c=>computeCasa(c)); /* última casa ingresada primero */ st.openCasas ||= new Set();
+  /* Casas terminadas con su última ficha hace más de 14 días: se pueden ocultar (Elvis 10-12). Por defecto ocultas; la elección queda en este navegador */
+  if(st.ocultarViejas==null){ let v=null; try{ v=localStorage.getItem("dmiaOcultarViejas"); }catch(e){} st.ocultarViejas = v!=="0"; }
+  const limV=addDays(todayS(),-14), finR=R=>R.daily.length? R.daily[R.daily.length-1].fecha : "";
+  const viejas=RsAll.filter(R=>R.avance>=1 && finR(R) && finR(R)<limV);
+  const Rs=st.ocultarViejas? RsAll.filter(R=>!viejas.includes(R)) : RsAll;
   el.innerHTML=`<style>
     table.pz{border-collapse:collapse;width:auto;min-width:100%}
     table.pz th,table.pz td{border-bottom:1px solid var(--line);padding:8px 10px}
@@ -1502,6 +1507,7 @@ function renderCasas(){
     @media (max-width:560px){ table.pz th,table.pz td{padding:6px 3px} table.pz th.c,table.pz td.c{min-width:62px} table.pz th.f{font-size:14px;white-space:normal} .pz-m{width:22px;font-size:20px} .pz-cell{gap:2px} }
   </style>
   <div class="headline"><h1>Avance por casa</h1><span class="meta">${Rs.length} casa${Rs.length===1?"":"s"} · abre cada casa para ver el listado de tabiques</span></div>
+  ${viejas.length?`<div class="row" style="gap:10px"><button class="ghost small" id="pzViejas">${st.ocultarViejas?`Mostrar ${viejas.length} casa${viejas.length===1?"":"s"} terminada${viejas.length===1?"":"s"} hace más de 2 semanas`:`Ocultar casas terminadas hace más de 2 semanas (${viejas.length})`}</button><span class="small muted">${st.ocultarViejas?`Ocultas: ${viejas.map(R=>esc(R.casa.numero||R.casa.nombre)).join(", ")}`:""}</span></div>`:""}
   ${renderPizarra(Rs)}
   ${Rs.map(R=>{ const cat=(CAT[R.casa.tipo]||[]).filter(r=>!noSumaKg(r[0])); const cnt={ok:0,forro:0,pend:0}; for(const r of cat) cnt[elemEstado(R,r).k]+=r[2];
     const status = R.avance>=1 ? `<span class="chip good">Terminada</span>` : R.retraso>0.05 ? `<span class="chip crit">Atrasada ${pct(R.retraso)}</span>` : R.retraso>0.005 ? `<span class="chip warn">Leve atraso ${pct(R.retraso)}</span>` : `<span class="chip good">Al día</span>`;
@@ -1534,6 +1540,7 @@ function renderCasas(){
       try{ /* set del documento completo: update mezcla el mapa envios y no borra la parte quitada */ const {id:_id, ...datos}=c; await st.db.collection("casas").doc(c.id).set({...datos, envios:env}); c.envios=env; toast(quitar?`${g} de ${c.nombre}: envío quitado`:`${g} de ${c.nombre}: enviado a obra hoy`); renderCasas(); }
       catch(err){ toast("No se pudo guardar: "+(err.message||err.code)); } };
     b.onclick=e=>{ e.preventDefault(); go(); }; b.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go(); } }; });
+  if($("pzViejas")) $("pzViejas").onclick=()=>{ st.ocultarViejas=!st.ocultarViejas; try{ localStorage.setItem("dmiaOcultarViejas", st.ocultarViejas?"1":"0"); }catch(e){} renderCasas(); };
   el.querySelectorAll("[data-pz]").forEach(a=>a.onclick=e=>{ e.preventDefault(); const det=el.querySelector(`details.casa[data-casa="${CSS.escape(a.dataset.pz)}"]`); if(det){ det.open=true; det.scrollIntoView({behavior:"smooth",block:"start"}); } });
   el.querySelectorAll("[data-det]").forEach(b=>b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); st.casaId=b.dataset.det; st.corte=null; saveSel(); location.hash="#detalle"; });
 }
