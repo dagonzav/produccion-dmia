@@ -1362,13 +1362,14 @@ function chartTend(box, G, n){
   const ds=G.daily.slice(-n); if(!ds.length){ box.innerHTML=`<div class="empty small">Aún no hay fichas registradas.</div>`; return; }
   /* Rendimiento diario en horas de equipo: las horas del día se reparten entre armado y revestimiento (el revestimiento pesa 1+factor), como en el resto del programa */
   const hd=G.hd, wF=1+(Number(st.cfg.factorForrado)||0);
-  const all=G.daily.map(d=>({...d,kgh:d.hA>0?d.a/d.hA:null,m2h:d.hF>0?(d.fm||0)/d.hF:null})); /* hA/hF ya descuentan escalera 3D y ventanas */
+  const all=G.daily.map(d=>({...d,kgd:d.a>0?d.a:null,m2d:(d.fm||0)>0?d.fm:null}));
   const N=ds.length, off=all.length-N, VW=5;
   /* Tendencia = rendimiento de los últimos 5 días con ficha hasta ese día (suma de producción ÷ suma de horas), sobre toda la historia */
-  const mov=(k,h)=>ds.map((d,i)=>{ const j=off+i, w=all.slice(Math.max(0,j-VW+1), j+1); const sh=w.reduce((s,x)=>s+x[h],0); return sh>0? w.reduce((s,x)=>s+(x[k]||0),0)/sh : null; });
+  /* Por día (Elvis 15-12): valor de cada día = producción del día; promedio = producción de los últimos 5 días con producción de ese equipo ÷ esos días */
+  const mov=k=>ds.map((d,i)=>{ const j=off+i, w=all.slice(0, j+1).filter(x=>(x[k]||0)>0).slice(-VW); return w.length? w.reduce((s,x)=>s+x[k],0)/w.length : null; });
   const series=[
-    {k:"kgh", m:mov("a","hA"), col:"var(--armado)", nom:"Armado", u:"kg/h", f:v=>nf1.format(v)},
-    {k:"m2h", m:mov("fm","hF"), col:"var(--forrado)", nom:"Revestimiento", u:"m²/h", f:v=>new Intl.NumberFormat("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2}).format(v)}];
+    {k:"kgd", m:mov("a"), col:"var(--armado)", nom:"Armado", u:"kg/día", f:v=>kg(v)},
+    {k:"m2d", m:mov("fm"), col:"var(--forrado)", nom:"Revestimiento", u:"m²/día", f:v=>nf1.format(v)}];
   const smooth=pts=>{ if(pts.length<2) return ""; let d=`M${pts[0][0]},${pts[0][1]}`;
     for(let i=0;i<pts.length-1;i++){ const p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
       const lo=Math.min(p1[1],p2[1]), hi=Math.max(p1[1],p2[1]), cl=v=>Math.min(hi,Math.max(lo,v));
@@ -1376,15 +1377,13 @@ function chartTend(box, G, n){
     return d; };
   box.innerHTML=series.map((_,si)=>`<div class="chart" data-tend="${si}" style="margin-top:${si?14:0}px"></div>`).join("")
     +`<div class="legend"><span><i style="background:var(--ink-2);height:4px"></i>Promedio de los últimos ${VW} días</span><span><i style="background:var(--ink-3);opacity:.45;height:2px"></i>Valor de cada día</span></div>`
-    +`<p class="small muted" style="margin:6px 0 0">Rendimiento en horas de equipo, igual que en Rendimientos. Cada punto de la curva es la producción de los últimos ${VW} días con ficha ÷ sus horas. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/h · revestimiento ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/h.</p>`;
+    +`<p class="small muted" style="margin:6px 0 0">Producción por día. Cada punto es lo producido ese día (sábados con ${nf1.format(horasEn("2026-11-21"))} h); la curva es el promedio de los últimos ${VW} días en que ese equipo produjo. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/día · revestimiento ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/día.</p>`;
   series.forEach((S,si)=>{
     const sub=box.querySelector(`[data-tend="${si}"]`), dv=ds.map((d,i)=>all[off+i][S.k]);
     const W=900,H=200,L=48,Rm=12,T=22,B=26, iw=W-L-Rm, ih=H-T-B;
     const max=Math.max(1e-6,...dv.filter(v=>v!=null),...S.m.filter(v=>v!=null))*1.12;
     const p=Math.pow(10,Math.floor(Math.log10(max/4))); let nice=10*p; for(const m of [1,2,2.5,5,10]) if(m*p*4>=max){ nice=m*p; break; }
-    /* Armado: líneas cada 50 kg/h (Elvis 10-12); tope según los datos, mínimo 200 */
-    if(S.k==="kgh") nice=50;
-    const top=S.k==="kgh"? Math.max(200, 50*Math.ceil(max/50)) : nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
+    const top=nice*Math.ceil(max/nice), Y=v=>T+ih*(1-Math.max(0,v)/top), X=i=>N===1? L+iw/2 : L+iw*i/(N-1);
     const yl=v=> nice<1? new Intl.NumberFormat("es-CL",{maximumFractionDigits:2}).format(v) : nf0.format(v);
     let g=`<text x="${L}" y="12" style="font-weight:600;fill:var(--ink-2)">${S.nom} (${S.u})</text>`;
     for(let v=0; v<=top+1e-6; v+=nice) g+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${yl(v)}</text>`;
@@ -1428,9 +1427,9 @@ function renderProduccion(){
   el.innerHTML=`
   <div class="headline"><h1>Producción diaria del taller</h1><span class="meta">Todas las casas · ${ds.length} día${ds.length===1?"":"s"} con ficha${last?` · última ficha ${fmtDY(last.fecha)}`:""}</span></div>
   ${fila("Armado (estructura)","var(--armado)","a",sumA,hA,mesA,totA)}
-  ${fila("Revestimiento (OSB + EPS)","var(--forrado)","f",sumF,hF,mesF,totF)}
+  ${fila("Revestimiento (OSB + EPS)","var(--forrado)","fm",sumM,hF,mesM,totM)}
   <div class="panel"><div class="row"><h2 class="grow">Kg fabricados por día</h2><div class="row small" role="group" aria-label="Período" style="gap:4px"><span class="lbl">Últimos</span>${[5,10,20,30].map(v=>`<button class="${v===n?"pri":"ghost"} small" data-rango="${v}" aria-pressed="${v===n}">${v} días</button>`).join("")}</div></div><div class="chart" id="chGlobal"></div></div>
-  <div class="panel"><div class="row"><h2 class="grow">Tendencia de armado y revestimiento</h2><span class="small muted">kg/h y m²/h · últimos ${n} días</span></div><div class="chart" id="chTend"></div></div>
+  <div class="panel"><div class="row"><h2 class="grow">Tendencia de armado y revestimiento</h2><span class="small muted">kg/día y m²/día · últimos ${n} días</span></div><div class="chart" id="chTend"></div></div>
   <div class="panel" style="display:grid;gap:10px"><h2>Detalle diario</h2>
     ${per.length?`<div class="tablewrap"><table class="num"><tr><th>Fecha</th><th class="r">Estructura kg</th><th class="r">Revestimiento m²</th><th class="r">Total kg</th><th class="r">kg/h</th><th>Casas</th></tr>
     ${[...per].reverse().map(d=>`<tr><td>${fmtD(d.fecha)}</td><td class="r">${kg(d.a)}</td><td class="r">${fm2(d.fm)}</td><td class="r"><b>${kg(d.a+d.f)}</b></td><td class="r">${nf1.format(d.kgh)}</td><td class="small">${d.casas.map(c=>`${esc(c.nombre)} <span class="muted">${kg(c.a+c.f)}</span>`).join(" · ")}</td></tr>`).join("")}
