@@ -1370,7 +1370,7 @@ function chartTend(box, G, n){
   const mov=k=>ds.map((d,i)=>{ const j=off+i, w=all.slice(0, j+1).filter(x=>(x[k]||0)>0).slice(-VW); return w.length? w.reduce((s,x)=>s+x[k],0)/w.length : null; });
   const series=[
     {k:"kgd", m:mov("a"), col:"var(--armado)", nom:"Armado", u:"kg/día", f:v=>kg(v)},
-    {k:"am2d", m:mov("am"), col:"var(--armado)", nom:"Armado en m², paneles con superficie en catálogo", u:"m²/día", f:v=>nf1.format(v)},
+    {k:"am2d", m:mov("am"), col:"var(--armado)", nom:"Armado en m²", u:"m²/día", f:v=>nf1.format(v)},
     {k:"m2d", m:mov("fm"), col:"var(--forrado)", nom:"Revestimiento", u:"m²/día", f:v=>nf1.format(v)}];
   const smooth=pts=>{ if(pts.length<2) return ""; let d=`M${pts[0][0]},${pts[0][1]}`;
     for(let i=0;i<pts.length-1;i++){ const p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
@@ -1379,7 +1379,7 @@ function chartTend(box, G, n){
     return d; };
   box.innerHTML=series.map((_,si)=>`<div class="chart" data-tend="${si}" style="margin-top:${si?14:0}px"></div>`).join("")
     +`<div class="legend"><span><i style="background:var(--ink-2);height:4px"></i>Promedio de los últimos ${VW} días</span><span><i style="background:var(--ink-3);opacity:.45;height:2px"></i>Valor de cada día</span></div>`
-    +`<p class="small muted" style="margin:6px 0 0">Producción por día. Cada punto es lo producido ese día (sábados con ${nf1.format(horasEn("2026-11-21"))} h); la curva es el promedio de los últimos ${VW} días en que ese equipo produjo. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/día y ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/día · revestimiento ${series[2].m[N-1]==null?"—":series[2].f(series[2].m[N-1])} m²/día. Armado en m² usa la superficie de cada panel del catálogo; los paneles interiores, entrepisos, cerchas y escalera no tienen m² en el catálogo, así que no suman en ese gráfico.</p>`;
+    +`<p class="small muted" style="margin:6px 0 0">Producción por día. Cada punto es lo producido ese día (sábados con ${nf1.format(horasEn("2026-11-21"))} h); la curva es el promedio de los últimos ${VW} días en que ese equipo produjo. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/día y ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/día · revestimiento ${series[2].m[N-1]==null?"—":series[2].f(series[2].m[N-1])} m²/día. Armado en m² usa la superficie de cada elemento del catálogo (entrepiso y escalera = largo × alto; cerchas y frontones = largo × alto ÷ 2). Los tabiques interiores aún no tienen m² en el catálogo, así que no suman en ese gráfico.</p>`;
   series.forEach((S,si)=>{
     const sub=box.querySelector(`[data-tend="${si}"]`), dv=ds.map((d,i)=>all[off+i][S.k]);
     const W=900,H=200,L=48,Rm=12,T=22,B=26, iw=W-L-Rm, ih=H-T-B;
