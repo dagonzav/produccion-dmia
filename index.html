@@ -385,7 +385,8 @@ const DEF_CFG = {horasDia:7, factorForrado:0.3, sabado:false, feriados:[], sinFo
 
 const norm = s => String(s||"").toUpperCase().replace(/[\s\-_–—:]+/g,"").replace(/,/g,".").replace(/^\.+|\.+$/g,"").replace(/[^A-Z0-9.]/g,"");
 let IDX = {};
-function rebuildIdx(){ IDX={}; for(const t of Object.keys(CAT)){ IDX[t]=new Map(); CAT[t].forEach(r=>{ const [tipo,code,q,a,f]=r; IDX[t].set(norm(code),{tipo,code,q,a,f,m:m2u(r)}); }); } }
+/* mA = m² del panel según el catálogo original (aunque su revestimiento no se cuente), para medir el armado en m² (Elvis 16-12) */
+function rebuildIdx(){ IDX={}; for(const t of Object.keys(CAT)){ IDX[t]=new Map(); const raw=new Map(); try{ ((typeof RAWCAT!=="undefined"&&RAWCAT[t])||CAT[t]).forEach(r=>raw.set(norm(r[1]), +r[5]||0)); }catch(e){} CAT[t].forEach(r=>{ const [tipo,code,q,a,f]=r; IDX[t].set(norm(code),{tipo,code,q,a,f,m:m2u(r),mA:a>0?(raw.get(norm(code))||0):0}); }); } }
 rebuildIdx();
 /* RAWCAT: catálogo tal como está en la base. CAT: el que se usa para calcular, sin el revestimiento de los elementos que hoy no se forran en taller */
 let RAWCAT = CAT;
@@ -485,12 +486,12 @@ function computeCasa(casa){
   for(const fi of fichas){
     for(const it of (fi.items||[])){
       if(itemCasa(fi,it)!==casa.id) continue;
-      const day = days.get(fi.fecha) || {fecha:fi.fecha,a:0,f:0,fm:0,n:0}; days.set(fi.fecha,day);
+      const day = days.get(fi.fecha) || {fecha:fi.fecha,a:0,f:0,fm:0,am:0,n:0}; days.set(fi.fecha,day);
       const m = match(casa.tipo,it);
       if(!m){ if(it.raw||it.c) issues.push({fecha:fi.fecha,raw:it.raw||it.c,why:"No está en el catálogo"}); continue; }
       const p = prod.get(m.code) || {a:0,o:0}; prod.set(m.code,p);
       const q = Math.max(1, Number(it.q)||1);
-      if(it.e){ const ok=Math.min(q, m.q-p.a); if(ok<q) issues.push({fecha:fi.fecha,raw:m.code,why:"Estructura repetida: ya estaba contada, no suma de nuevo"}); if(ok>0){ p.a+=ok; p.fa=fi.fecha; day.a+=ok*m.a; day.n++; } }
+      if(it.e){ const ok=Math.min(q, m.q-p.a); if(ok<q) issues.push({fecha:fi.fecha,raw:m.code,why:"Estructura repetida: ya estaba contada, no suma de nuevo"}); if(ok>0){ p.a+=ok; p.fa=fi.fecha; day.a+=ok*m.a; day.am+=ok*(m.mA||0); day.n++; } }
       if(it.o){ if(m.f<=0){ issues.push({fecha:fi.fecha,raw:m.code,why:noForrado(m.code)?"OSB marcado, pero el revestimiento de este elemento no se cuenta (no se hace en taller)":"Elemento sin revestimiento en el catálogo"}); }
         else { const ok=Math.min(q, m.q-p.o); if(ok<q) issues.push({fecha:fi.fecha,raw:m.code,why:"OSB repetido: ya estaba contado, no suma de nuevo"}); if(ok>0){ p.o+=ok; p.fo=fi.fecha; day.f+=ok*m.f; day.fm+=ok*m.m; } } }
     }
@@ -1335,7 +1336,7 @@ function renderRend(){
 /* ---------- Vista: Producción diaria global (todas las casas) ---------- */
 function computeGlobal(){
   const Rs = st.casas.map(c=>computeCasa(c)); const days=new Map();
-  for(const R of Rs) for(const d of R.daily){ const g=days.get(d.fecha)||{fecha:d.fecha,a:0,f:0,fm:0,casas:[]}; g.a+=d.a; g.f+=d.f; g.fm+=d.fm||0; if(d.a+d.f>0) g.casas.push({nombre:R.casa.nombre,a:d.a,f:d.f}); days.set(d.fecha,g); }
+  for(const R of Rs) for(const d of R.daily){ const g=days.get(d.fecha)||{fecha:d.fecha,a:0,f:0,fm:0,am:0,casas:[]}; g.a+=d.a; g.f+=d.f; g.fm+=d.fm||0; g.am+=d.am||0; if(d.a+d.f>0) g.casas.push({nombre:R.casa.nombre,a:d.a,f:d.f}); days.set(d.fecha,g); }
   const hd=Number(st.cfg.horasDia)||7;
   const daily=[...days.values()].sort((x,y)=>x.fecha<y.fecha?-1:1).map(d=>{ const h=horasEn(d.fecha), x=extrasEn(d.fecha), r=repartoDia(h,d.a,d.f,x); return {...d,h,hA:r.hA,hF:r.hF,hE:r.hE,hV:r.hV,esc:x.esc,nv:x.nv,kgh:(d.a+d.f)/h}; });
   return {Rs,daily,hd};
@@ -1362,13 +1363,14 @@ function chartTend(box, G, n){
   const ds=G.daily.slice(-n); if(!ds.length){ box.innerHTML=`<div class="empty small">Aún no hay fichas registradas.</div>`; return; }
   /* Rendimiento diario en horas de equipo: las horas del día se reparten entre armado y revestimiento (el revestimiento pesa 1+factor), como en el resto del programa */
   const hd=G.hd, wF=1+(Number(st.cfg.factorForrado)||0);
-  const all=G.daily.map(d=>({...d,kgd:d.a>0?d.a:null,m2d:(d.fm||0)>0?d.fm:null}));
+  const all=G.daily.map(d=>({...d,kgd:d.a>0?d.a:null,am2d:(d.am||0)>0?d.am:null,m2d:(d.fm||0)>0?d.fm:null}));
   const N=ds.length, off=all.length-N, VW=5;
   /* Tendencia = rendimiento de los últimos 5 días con ficha hasta ese día (suma de producción ÷ suma de horas), sobre toda la historia */
   /* Por día (Elvis 15-12): valor de cada día = producción del día; promedio = producción de los últimos 5 días con producción de ese equipo ÷ esos días */
   const mov=k=>ds.map((d,i)=>{ const j=off+i, w=all.slice(0, j+1).filter(x=>(x[k]||0)>0).slice(-VW); return w.length? w.reduce((s,x)=>s+x[k],0)/w.length : null; });
   const series=[
     {k:"kgd", m:mov("a"), col:"var(--armado)", nom:"Armado", u:"kg/día", f:v=>kg(v)},
+    {k:"am2d", m:mov("am"), col:"var(--armado)", nom:"Armado en m², paneles con superficie en catálogo", u:"m²/día", f:v=>nf1.format(v)},
     {k:"m2d", m:mov("fm"), col:"var(--forrado)", nom:"Revestimiento", u:"m²/día", f:v=>nf1.format(v)}];
   const smooth=pts=>{ if(pts.length<2) return ""; let d=`M${pts[0][0]},${pts[0][1]}`;
     for(let i=0;i<pts.length-1;i++){ const p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
@@ -1377,7 +1379,7 @@ function chartTend(box, G, n){
     return d; };
   box.innerHTML=series.map((_,si)=>`<div class="chart" data-tend="${si}" style="margin-top:${si?14:0}px"></div>`).join("")
     +`<div class="legend"><span><i style="background:var(--ink-2);height:4px"></i>Promedio de los últimos ${VW} días</span><span><i style="background:var(--ink-3);opacity:.45;height:2px"></i>Valor de cada día</span></div>`
-    +`<p class="small muted" style="margin:6px 0 0">Producción por día. Cada punto es lo producido ese día (sábados con ${nf1.format(horasEn("2026-11-21"))} h); la curva es el promedio de los últimos ${VW} días en que ese equipo produjo. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/día · revestimiento ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/día.</p>`;
+    +`<p class="small muted" style="margin:6px 0 0">Producción por día. Cada punto es lo producido ese día (sábados con ${nf1.format(horasEn("2026-11-21"))} h); la curva es el promedio de los últimos ${VW} días en que ese equipo produjo. Al ${fmtD(ds[N-1].fecha)}: armado ${series[0].m[N-1]==null?"—":series[0].f(series[0].m[N-1])} kg/día y ${series[1].m[N-1]==null?"—":series[1].f(series[1].m[N-1])} m²/día · revestimiento ${series[2].m[N-1]==null?"—":series[2].f(series[2].m[N-1])} m²/día. Armado en m² usa la superficie de cada panel del catálogo; los paneles interiores, entrepisos, cerchas y escalera no tienen m² en el catálogo, así que no suman en ese gráfico.</p>`;
   series.forEach((S,si)=>{
     const sub=box.querySelector(`[data-tend="${si}"]`), dv=ds.map((d,i)=>all[off+i][S.k]);
     const W=900,H=200,L=48,Rm=12,T=22,B=26, iw=W-L-Rm, ih=H-T-B;
