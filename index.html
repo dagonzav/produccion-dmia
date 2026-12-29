@@ -981,6 +981,7 @@ function renderObras(){
       <label>Nombre<input type="text" id="cNombre" placeholder="Ej: Osorno B1"></label>
       <label>N° de casa en la ficha<input type="text" id="cNumero" placeholder="Ej: B1"></label>
       <label>Tipo (catálogo de kg)<select id="cTipo">${tiposList().map(t=>`<option value="${esc(t)}">${esc(catName(t))}</option>`).join("")}</select></label>
+      <label>Versión<select id="cEspejo"><option value="0">Normal</option><option value="1">Espejo</option></select></label>
       <label>Fecha de inicio<input type="date" id="cInicio"></label>
       <label>Término comprometido (opcional)<input type="date" id="cTermino"></label>
     </div>
@@ -1004,9 +1005,9 @@ function renderObras(){
   </div>`;
   let editing=null;
   $("cSave").onclick=async()=>{ const nombre=$("cNombre").value.trim(); if(!nombre){ toast("Escribe el nombre de la casa"); return; }
-    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
+    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, espejo:$("cEspejo").value==="1", inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
     try{ if(editing) await st.db.collection("casas").doc(editing).update(doc); else { doc.creado=Date.now(); const ref=await st.db.collection("casas").add(doc); st.casaId=ref.id; saveSel(); } toast(editing?"Casa actualizada":"Casa agregada"); }catch(e){ toast("No se pudo guardar: "+(e.message||e.code)); } };
-  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
+  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cEspejo").value=esEspejo(c)?"1":"0"; $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
   $("cCancel").onclick=renderObras;
   el.querySelectorAll("[data-cdel]").forEach(b=>b.onclick=()=>{ const id=b.dataset.cdel; const n=st.fichas.filter(f=>fichaCasas(f).includes(id)).length; const w=el.querySelector(`[data-cdw="${CSS.escape(id)}"]`);
     w.innerHTML = n? `<span class="small">Tiene ${n} ficha${n>1?"s":""}; elimínalas primero.</span>` : `<span class="small">¿Eliminar?</span> <button class="ghost danger" data-ok>Sí</button><button class="ghost" data-no>No</button>`;
@@ -1470,6 +1471,16 @@ function marca(done,tot,col,nom,u){
 function envioMarca(R,g){ const f=(R.casa.envios||{})[g];
   if(f) return `<span class="pz-env si${st.canWrite?" btn":""}" ${st.canWrite?`role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}"`:""} title="Enviado a obra el ${fmtDY(f)}${st.canWrite?" · clic para quitar":""}"></span>`;
   return st.canWrite? `<span class="pz-env btn" role="button" tabindex="0" data-env="${esc(R.casa.id)}" data-g="${esc(g)}" title="Marcar enviado a obra hoy"></span>` : `<span class="pz-env vacio"></span>`; }
+/* Tipología (Elvis 29-12): TN/TE Tenglo normal/espejo, ON/OE Osorno normal/espejo. casas.espejo; si no está, se deduce de un nombre terminado en " E" */
+function esEspejo(c){ return c.espejo!=null ? !!c.espejo : /\sE$/i.test(String(c.nombre||"").trim()); }
+function tipologia(c){ const t=String(c.tipo||"").toUpperCase(); return (t.startsWith("TENGLO")?"T":t.startsWith("OSORNO")?"O":t.charAt(0)||"?")+(esEspejo(c)?"E":"N"); }
+function tipologiaNom(c){ return catName(c.tipo)+(esEspejo(c)?" espejo":" normal"); }
+const fmtDM = s => { if(!s) return "—"; const d=D(s); return `${d.getUTCDate()} ${MES[d.getUTCMonth()]}`; };
+function terminoCelda(R){ const fin=R.daily.length? R.daily[R.daily.length-1].fecha : "";
+  if(R.avance>=1) return `<span class="pz-fin ok" title="Terminada: última ficha el ${fmtDY(fin)}">${fmtDM(fin)}</span>`;
+  const plazo=R.casa.termino, proy=R.fechaProy, tarde=plazo&&proy&&proy>plazo;
+  if(!plazo) return `<span class="pz-fin muted" title="Sin término comprometido · proyectado ${fmtDY(proy)}">${fmtDM(proy)}*</span>`;
+  return `<span class="pz-fin${tarde?" tarde":""}" title="Término comprometido ${fmtDY(plazo)} · proyectado ${fmtDY(proy)}">${fmtDM(plazo)}</span>${tarde?`<span class="pz-proy" title="Término proyectado">proy. ${fmtDM(proy)}</span>`:""}`; }
 function renderPizarra(Rs){
   const Ps=Rs.map(R=>avancePartes(R)); const R0=P=>Rs[Ps.indexOf(P)];
   const extra=[...new Set(Ps.flatMap(P=>[...P.keys()]))].filter(g=>!PARTES.includes(g));
@@ -1477,8 +1488,8 @@ function renderPizarra(Rs){
   return `<div class="panel" style="display:grid;gap:10px">
     <div class="row"><h2 class="grow">Pizarra de avance</h2><span class="legend" style="margin:0"><span><b style="color:var(--armado)">✓</b> Armado</span><span><b style="color:var(--forrado)">✓</b> Revestimiento</span><span><span class="pz-m part" style="--c:var(--ink-3);--p:40%;transform:scale(.8)"><b>40</b></span> % en proceso</span><span><span class="pz-env si" style="vertical-align:-2px"></span> Enviado a obra</span><span>– no aplica</span></span></div>${st.canWrite?`<p class="small muted" style="margin:0">Toca el círculo de una parte para marcarla como enviada a obra (queda con la fecha de hoy); tócalo de nuevo para quitarla.</p>`:""}
     <div class="tablewrap"><table class="pz">
-      <tr><th class="f">Casa</th>${cols.map(g=>`<th class="c">${esc(g)}</th>`).join("")}<th class="c">Total</th></tr>
-      ${Rs.map((R,ri)=>{ const P=Ps[ri]; return `<tr><th class="f"><a href="#casas" data-pz="${esc(R.casa.id)}" title="${esc(R.casa.nombre)}">${esc(R.casa.numero||R.casa.nombre)}</a></th>${cols.map(g=>{ const o=P.get(g); if(!o) return `<td class="c muted">—</td>`;
+      <tr><th class="f">Casa</th><th class="c t">Tipo</th><th class="c t">Término</th>${cols.map(g=>`<th class="c">${esc(g)}</th>`).join("")}<th class="c">Total</th></tr>
+      ${Rs.map((R,ri)=>{ const P=Ps[ri]; return `<tr><th class="f"><a href="#casas" data-pz="${esc(R.casa.id)}" title="${esc(R.casa.nombre)}">${esc(R.casa.numero||R.casa.nombre)}</a></th><td class="c t"><span class="pz-tip" title="${esc(tipologiaNom(R.casa))}">${tipologia(R.casa)}</span></td><td class="c t">${terminoCelda(R)}</td>${cols.map(g=>{ const o=P.get(g); if(!o) return `<td class="c muted">—</td>`;
         const vA=o.ta>0?o.da/o.ta:0, vM=o.tm>0?o.dm/o.tm:0;
         return `<td class="c"><div class="pz-cell">${marca(o.da,o.ta,"var(--armado)","Armado","kg")}${marca(o.dm,o.tm,"var(--forrado)","Revestimiento","m²")}${envioMarca(R,g)}</div><div class="bar" style="height:3px;margin-top:4px" title="Armado ${pct(vA)} de ${kg(o.ta)} kg"><i style="width:${vA*100}%;background:var(--armado)"></i></div>${o.tm>0?`<div class="bar" style="height:3px;margin-top:2px" title="Revestimiento ${pct(vM)} de ${fm2(o.tm)} m²"><i style="width:${vM*100}%;background:var(--forrado)"></i></div>`:""}</td>`; }).join("")}<td class="c"><b class="num">${pct(R.avance)}</b></td></tr>`; }).join("")}
     </table></div>
@@ -1512,7 +1523,23 @@ function renderCasas(){
     .pz-env.si{background:#f28c28;box-shadow:0 0 0 2px color-mix(in srgb,#f28c28 30%,transparent)}
     .pz-env.btn:not(.si){border:1.5px dashed var(--line-2)} .pz-env.btn{cursor:pointer} .pz-env.btn:hover{outline:2px solid #f28c28;outline-offset:2px}
     .pz-env.vacio{visibility:hidden}
-    @media (max-width:560px){ table.pz th,table.pz td{padding:6px 3px} table.pz th.c,table.pz td.c{min-width:62px} table.pz th.f{font-size:14px;white-space:normal} .pz-m{width:22px;font-size:20px} .pz-cell{gap:2px} }
+    table.pz th.c.t,table.pz td.c.t{min-width:0}
+    .pz-tip{display:inline-block;font-family:var(--f-display);font-size:15px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--accent-soft);color:var(--accent)}
+    .pz-fin{display:block;font-family:var(--f-display);font-size:15px;font-weight:600;white-space:nowrap}
+    .pz-fin.ok{color:var(--good)} .pz-fin.tarde{color:var(--crit)}
+    .pz-proy{display:block;font-size:11px;color:var(--crit);white-space:nowrap}
+    table.pz th.f{position:sticky;left:0;z-index:1;background:var(--panel)}
+    @media (max-width:560px){
+      table.pz th,table.pz td{padding:6px 4px}
+      table.pz th.c,table.pz td.c{min-width:44px}
+      table.pz th.c{font-size:12px;white-space:normal;line-height:1.15}
+      table.pz th.f{font-size:14px} table.pz th.f a{font-size:18px}
+      .pz-cell{flex-direction:column;gap:4px;min-height:0}
+      .pz-m{width:30px;height:30px;font-size:26px}
+      .pz-m.part b{font-size:11px;font-weight:700}
+      .pz-env{width:18px;height:18px}
+      .pz-tip{font-size:14px;padding:2px 5px} .pz-fin{font-size:13px}
+    }
   </style>
   <div class="headline"><h1>Avance por casa</h1><span class="meta">${Rs.length} casa${Rs.length===1?"":"s"} · abre cada casa para ver el listado de tabiques</span></div>
   ${viejas.length?`<div class="row" style="gap:10px"><button class="ghost small" id="pzViejas">${st.ocultarViejas?`Mostrar ${viejas.length} casa${viejas.length===1?"":"s"} terminada${viejas.length===1?"":"s"} hace más de 2 semanas`:`Ocultar casas terminadas hace más de 2 semanas (${viejas.length})`}</button><span class="small muted">${st.ocultarViejas?`Ocultas: ${viejas.map(R=>esc(R.casa.numero||R.casa.nombre)).join(", ")}`:""}</span></div>`:""}
@@ -1521,7 +1548,7 @@ function renderCasas(){
     const status = R.avance>=1 ? `<span class="chip good">Terminada</span>` : R.retraso>0.05 ? `<span class="chip crit">Atrasada ${pct(R.retraso)}</span>` : R.retraso>0.005 ? `<span class="chip warn">Leve atraso ${pct(R.retraso)}</span>` : `<span class="chip good">Al día</span>`;
     return `<details class="panel casa" data-casa="${esc(R.casa.id)}"${st.openCasas.has(R.casa.id)?" open":""}>
       <summary style="list-style:none;display:grid;gap:10px">
-        <div class="row"><h2 class="grow">${esc(R.casa.nombre)} <span class="pill-tipo">${esc(catName(R.casa.tipo))}</span></h2>${status}<button class="ghost" data-det="${esc(R.casa.id)}">Ver detalle →</button></div>
+        <div class="row"><h2 class="grow">${esc(R.casa.nombre)} <span class="pill-tipo" title="${esc(tipologiaNom(R.casa))}">${tipologia(R.casa)} · ${esc(catName(R.casa.tipo))}</span></h2>${status}<button class="ghost" data-det="${esc(R.casa.id)}">Ver detalle →</button></div>
         <div class="row" style="gap:12px;flex-wrap:nowrap"><span class="num" style="font-family:var(--f-display);font-size:28px;font-weight:700;min-width:3.6em">${pct(R.avance)}</span>
           <div class="grow" style="display:grid;gap:4px;min-width:0"><div class="bar" style="height:12px"><i style="width:${R.total?R.doneA/R.total*100:0}%;background:var(--armado)"></i><i style="width:${R.total?R.doneF/R.total*100:0}%;background:var(--forrado)"></i></div>
           <span class="small muted num">${kg(R.done)} de ${kg(R.total)} kg · estructura ${pct(R.totA?R.doneA/R.totA:0)} · revestimiento ${fm2(R.doneM)} de ${fm2(R.totM)} m² (${pct(R.totM?R.doneM/R.totM:0)}) · término proyectado ${R.avance>=1?"—":fmtDY(R.fechaProy)}</span></div></div>
