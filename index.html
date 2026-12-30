@@ -501,6 +501,8 @@ function computeCasa(casa){
         else { const ok=Math.min(q, m.q-p.o); if(ok<q) issues.push({fecha:fi.fecha,raw:m.code,why:"OSB repetido: ya estaba contado, no suma de nuevo"}); if(ok>0){ p.o+=ok; p.fo=fi.fecha; day.f+=ok*m.f; day.fm+=ok*m.m; } } }
     }
   }
+  /* Casas piloto (Elvis 30-12): terminadas antes del programa; cuentan como hechas pero no suman kg, m² ni rendimientos (se excluyen de computeGlobal y Rendimientos) */
+  if(casa.piloto) for(const r of cat){ prod.set(r[1],{a:r[2],o:r[2],fa:casa.termino||"",fo:casa.termino||""}); }
   let doneA=0, doneF=0, doneM=0;
   for(const r of cat){ const [tipo,code,q,a,f]=r; const p=prod.get(code); if(!p) continue; const v=p.a*a+p.o*f; doneA+=p.a*a; doneF+=p.o*f; doneM+=p.o*m2u(r); byTipo[tipo].done+=v; if(p.a>=q && (f<=0 || p.o>=q)) byTipo[tipo].nd+=q; elemDone.set(code,p); }
   /* Horas por día repartidas como en la planilla piloto: el revestimiento pesa (1+factor) */
@@ -989,6 +991,7 @@ function renderObras(){
       <label>Versión<select id="cEspejo"><option value="0">Normal</option><option value="1">Espejo</option></select></label>
       <label>Fecha de inicio<input type="date" id="cInicio"></label>
       <label>Término comprometido (opcional)<input type="date" id="cTermino"></label>
+      <label style="grid-column:1/-1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cPiloto">Casa piloto: cuenta como terminada, pero no suma kg, m² ni rendimientos</label>
       <fieldset id="cSinRev" style="grid-column:1/-1;border:1px solid var(--line);border-radius:var(--r);padding:6px 10px"><legend class="small muted">Partes que no se revisten (solicitud de obra)</legend>${PARTES.map(g=>`<label style="display:inline-flex;gap:4px;align-items:center;margin-right:12px"><input type="checkbox" value="${esc(g)}">${esc(g)}</label>`).join("")}</fieldset>
     </div>
     <div class="row"><span class="grow small muted">Sin término comprometido, el plan se calcula con el rendimiento piloto del tipo de casa.</span><button id="cCancel" hidden>Cancelar</button><button class="pri" id="cSave">Agregar casa</button></div>
@@ -1011,9 +1014,9 @@ function renderObras(){
   </div>`;
   let editing=null;
   $("cSave").onclick=async()=>{ const nombre=$("cNombre").value.trim(); if(!nombre){ toast("Escribe el nombre de la casa"); return; }
-    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, espejo:$("cEspejo").value==="1", sinRev:[...el.querySelectorAll("#cSinRev input:checked")].map(x=>x.value), inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
+    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, espejo:$("cEspejo").value==="1", sinRev:[...el.querySelectorAll("#cSinRev input:checked")].map(x=>x.value), piloto:$("cPiloto").checked, inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
     try{ if(editing) await st.db.collection("casas").doc(editing).update(doc); else { doc.creado=Date.now(); const ref=await st.db.collection("casas").add(doc); st.casaId=ref.id; saveSel(); } toast(editing?"Casa actualizada":"Casa agregada"); }catch(e){ toast("No se pudo guardar: "+(e.message||e.code)); } };
-  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cEspejo").value=esEspejo(c)?"1":"0"; el.querySelectorAll("#cSinRev input").forEach(x=>x.checked=(c.sinRev||[]).includes(x.value)); $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
+  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cEspejo").value=esEspejo(c)?"1":"0"; el.querySelectorAll("#cSinRev input").forEach(x=>x.checked=(c.sinRev||[]).includes(x.value)); $("cPiloto").checked=!!c.piloto; $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
   $("cCancel").onclick=renderObras;
   el.querySelectorAll("[data-cdel]").forEach(b=>b.onclick=()=>{ const id=b.dataset.cdel; const n=st.fichas.filter(f=>fichaCasas(f).includes(id)).length; const w=el.querySelector(`[data-cdw="${CSS.escape(id)}"]`);
     w.innerHTML = n? `<span class="small">Tiene ${n} ficha${n>1?"s":""}; elimínalas primero.</span>` : `<span class="small">¿Eliminar?</span> <button class="ghost danger" data-ok>Sí</button><button class="ghost" data-no>No</button>`;
@@ -1264,7 +1267,7 @@ function computeRend(){
     const rA=r.kphA ?? pil.a/per, rF=r.kphF ?? pil.f/per; const hA=k.a/rA, hF=k.f>0? k.f/rF : 0;
     return {hA,hF,h:hA+hF,real:!!(r.kphA && (k.f<=0 || r.kphF))}; };
   const totDias=[...fechasX].filter(inR).length;
-  const casasR=st.casas.map(c=>{ const x=CS.get(c.id)||{a:0,f:0,fm:0,h:0,hh:0,dias:new Set()}; const d=[...x.dias].sort(); const C=computeCasa(c);
+  const casasR=st.casas.filter(c=>!c.piloto).map(c=>{ const x=CS.get(c.id)||{a:0,f:0,fm:0,h:0,hh:0,dias:new Set()}; const d=[...x.dias].sort(); const C=computeCasa(c);
     return {casa:c, nd:d.length, ini:d[0]||null, fin:d[d.length-1]||null, h:x.h, hh:x.hh, a:x.a, fm:x.fm, avance:C.avance, done:C.avance>=1}; })
     .sort((x,y)=>(x.ini||"9")<(y.ini||"9")?-1:(x.ini||"9")>(y.ini||"9")?1:0);
   const minV=Math.max(0,Number(cfg.minVentana)||0);
@@ -1342,7 +1345,7 @@ function renderRend(){
 
 /* ---------- Vista: Producción diaria global (todas las casas) ---------- */
 function computeGlobal(){
-  const Rs = st.casas.map(c=>computeCasa(c)); const days=new Map();
+  const Rs = st.casas.filter(c=>!c.piloto).map(c=>computeCasa(c)); const days=new Map();
   for(const R of Rs) for(const d of R.daily){ const g=days.get(d.fecha)||{fecha:d.fecha,a:0,f:0,fm:0,am:0,casas:[]}; g.a+=d.a; g.f+=d.f; g.fm+=d.fm||0; g.am+=d.am||0; if(d.a+d.f>0) g.casas.push({nombre:R.casa.nombre,a:d.a,f:d.f}); days.set(d.fecha,g); }
   const hd=Number(st.cfg.horasDia)||7;
   const daily=[...days.values()].sort((x,y)=>x.fecha<y.fecha?-1:1).map(d=>{ const h=horasEn(d.fecha), x=extrasEn(d.fecha), r=repartoDia(h,d.a,d.f,x); return {...d,h,hA:r.hA,hF:r.hF,hE:r.hE,hV:r.hV,esc:x.esc,nv:x.nv,kgh:(d.a+d.f)/h}; });
@@ -1434,7 +1437,7 @@ function renderProduccion(){
       <div class="tile"><span class="lbl">Acumulado total</span><span class="v num">${fmt(tot)} <small>${u}</small></span><span class="s">${enM2?`${kg(totF)} kg · `:""}${G.Rs.length} casa${G.Rs.length===1?"":"s"} · <a href="#casas">ver avance por casa</a></span></div>
     </div></div>`; };
   el.innerHTML=`
-  <div class="headline"><h1>Producción diaria del taller</h1><span class="meta">Todas las casas · ${ds.length} día${ds.length===1?"":"s"} con ficha${last?` · última ficha ${fmtDY(last.fecha)}`:""}</span></div>
+  <div class="headline"><h1>Producción diaria del taller</h1><span class="meta">${casasHechasTxt([...G.Rs,...st.casas.filter(c=>c.piloto).map(c=>({casa:c,avance:1}))])} · ${ds.length} día${ds.length===1?"":"s"} con ficha${last?` · última ficha ${fmtDY(last.fecha)}`:""}</span></div>
   ${fila("Armado (estructura)","var(--armado)","a",sumA,hA,mesA,totA)}
   ${fila("Revestimiento (OSB + EPS)","var(--forrado)","fm",sumM,hF,mesM,totM)}
   <div class="panel"><div class="row"><h2 class="grow">Kg fabricados por día</h2><div class="row small" role="group" aria-label="Período" style="gap:4px"><span class="lbl">Últimos</span>${[5,10,20,30].map(v=>`<button class="${v===n?"pri":"ghost"} small" data-rango="${v}" aria-pressed="${v===n}">${v} días</button>`).join("")}</div></div><div class="chart" id="chGlobal"></div></div>
@@ -1483,10 +1486,13 @@ function tipologia(c){ const t=String(c.tipo||"").toUpperCase(); return (t.start
 function tipologiaNom(c){ return catName(c.tipo)+(esEspejo(c)?" espejo":" normal"); }
 const fmtDM = s => { if(!s) return "—"; const d=D(s); return `${d.getUTCDate()} ${MES[d.getUTCMonth()]}`; };
 function terminoCelda(R){ const fin=R.daily.length? R.daily[R.daily.length-1].fecha : "";
+  if(R.casa.piloto) return `<span class="pz-fin ok" title="Casa piloto, terminada${R.casa.termino?` el ${fmtDY(R.casa.termino)}`:" en octubre 2026"} (no suma kg ni m²)">${R.casa.termino?fmtDM(R.casa.termino):"piloto"}</span>`;
   if(R.avance>=1) return `<span class="pz-fin ok" title="Terminada: última ficha el ${fmtDY(fin)}">${fmtDM(fin)}</span>`;
   const plazo=R.casa.termino, proy=R.fechaProy, tarde=plazo&&proy&&proy>plazo;
   if(!plazo) return `<span class="pz-fin muted" title="Sin término comprometido · proyectado ${fmtDY(proy)}">${fmtDM(proy)}*</span>`;
   return `<span class="pz-fin${tarde?" tarde":""}" title="Término comprometido ${fmtDY(plazo)} · proyectado ${fmtDY(proy)}">${fmtDM(plazo)}</span>${tarde?`<span class="pz-proy" title="Término proyectado">proy. ${fmtDM(proy)}</span>`:""}`; }
+function casasHechasTxt(Rs){ const t=Rs.filter(R=>R.avance>=1), np=t.filter(R=>R.casa.piloto).length;
+  return `<b>${t.length} casa${t.length===1?"":"s"} terminada${t.length===1?"":"s"}</b>${np?` (incluye ${np} piloto)`:""}`; }
 function renderPizarra(Rs){
   const Ps=Rs.map(R=>avancePartes(R)); const R0=P=>Rs[Ps.indexOf(P)];
   const extra=[...new Set(Ps.flatMap(P=>[...P.keys()]))].filter(g=>!PARTES.includes(g));
@@ -1509,7 +1515,7 @@ function renderCasas(){
   /* Casas terminadas con su última ficha hace más de 14 días: se pueden ocultar (Elvis 10-12). Por defecto ocultas; la elección queda en este navegador */
   if(st.ocultarViejas==null){ let v=null; try{ v=localStorage.getItem("dmiaOcultarViejas"); }catch(e){} st.ocultarViejas = v!=="0"; }
   const limV=addDays(todayS(),-14), finR=R=>R.daily.length? R.daily[R.daily.length-1].fecha : "";
-  const viejas=RsAll.filter(R=>R.avance>=1 && finR(R) && finR(R)<limV);
+  const viejas=RsAll.filter(R=>R.casa.piloto || (R.avance>=1 && finR(R) && finR(R)<limV));
   const Rs=st.ocultarViejas? RsAll.filter(R=>!viejas.includes(R)) : RsAll;
   el.innerHTML=`<style>
     table.pz{border-collapse:collapse;width:auto;min-width:100%}
@@ -1547,14 +1553,14 @@ function renderCasas(){
       .pz-tip{font-size:14px;padding:2px 5px} .pz-fin{font-size:13px}
     }
   </style>
-  <div class="headline"><h1>Avance por casa</h1><span class="meta">${Rs.length} casa${Rs.length===1?"":"s"} · abre cada casa para ver el listado de tabiques</span></div>
+  <div class="headline"><h1>Avance por casa</h1><span class="meta">${casasHechasTxt(RsAll)} · ${Rs.length} casa${Rs.length===1?"":"s"} en la pizarra · abre cada casa para ver el listado de tabiques</span></div>
   ${viejas.length?`<div class="row" style="gap:10px"><button class="ghost small" id="pzViejas">${st.ocultarViejas?`Mostrar ${viejas.length} casa${viejas.length===1?"":"s"} terminada${viejas.length===1?"":"s"} hace más de 2 semanas`:`Ocultar casas terminadas hace más de 2 semanas (${viejas.length})`}</button><span class="small muted">${st.ocultarViejas?`Ocultas: ${viejas.map(R=>esc(R.casa.numero||R.casa.nombre)).join(", ")}`:""}</span></div>`:""}
   ${renderPizarra(Rs)}
   ${Rs.map(R=>{ const cat=catCasa(R.casa).filter(r=>!noSumaKg(r[0])); const cnt={ok:0,forro:0,pend:0}; for(const r of cat) cnt[elemEstado(R,r).k]+=r[2];
     const status = R.avance>=1 ? `<span class="chip good">Terminada</span>` : R.retraso>0.05 ? `<span class="chip crit">Atrasada ${pct(R.retraso)}</span>` : R.retraso>0.005 ? `<span class="chip warn">Leve atraso ${pct(R.retraso)}</span>` : `<span class="chip good">Al día</span>`;
     return `<details class="panel casa" data-casa="${esc(R.casa.id)}"${st.openCasas.has(R.casa.id)?" open":""}>
       <summary style="list-style:none;display:grid;gap:10px">
-        <div class="row"><h2 class="grow">${esc(R.casa.nombre)} <span class="pill-tipo" title="${esc(tipologiaNom(R.casa))}">${tipologia(R.casa)} · ${esc(catName(R.casa.tipo))}</span></h2>${status}<button class="ghost" data-det="${esc(R.casa.id)}">Ver detalle →</button></div>
+        <div class="row"><h2 class="grow">${esc(R.casa.nombre)} <span class="pill-tipo" title="${esc(tipologiaNom(R.casa))}">${tipologia(R.casa)} · ${esc(catName(R.casa.tipo))}</span>${R.casa.piloto?` <span class="chip neutral" title="No suma kg, m² ni rendimientos">Piloto</span>`:""}</h2>${status}<button class="ghost" data-det="${esc(R.casa.id)}">Ver detalle →</button></div>
         <div class="row" style="gap:12px;flex-wrap:nowrap"><span class="num" style="font-family:var(--f-display);font-size:28px;font-weight:700;min-width:3.6em">${pct(R.avance)}</span>
           <div class="grow" style="display:grid;gap:4px;min-width:0"><div class="bar" style="height:12px"><i style="width:${R.total?R.doneA/R.total*100:0}%;background:var(--armado)"></i><i style="width:${R.total?R.doneF/R.total*100:0}%;background:var(--forrado)"></i></div>
           <span class="small muted num">${kg(R.done)} de ${kg(R.total)} kg · estructura ${pct(R.totA?R.doneA/R.totA:0)} · revestimiento ${fm2(R.doneM)} de ${fm2(R.totM)} m² (${pct(R.totM?R.doneM/R.totM:0)}) · término proyectado ${R.avance>=1?"—":fmtDY(R.fechaProy)}</span></div></div>
