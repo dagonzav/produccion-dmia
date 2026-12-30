@@ -475,8 +475,13 @@ function repartoDia(h,a,f,x){ const wF=1+(Number(st.cfg.factorForrado)||0), xe=x
   return {hA:a>0? h-hE:0, hF:f>0? h-hV:0, hE, hV, wE, wV, hr, den}; }
 
 /* ---------- Cálculo de una casa ---------- */
+/* Partes de una casa que por solicitud de obra no se revisten (Elvis 30-12): casas.sinRev = ["Cubierta", ...].
+   Para esa casa sus elementos cuentan con revestimiento 0: la casa queda terminada con menos m² */
+function catCasa(c){ const cat=CAT[c&&c.tipo]||[], sr=(c&&c.sinRev)||[]; if(!sr.length) return cat;
+  return cat.map(r=> (+r[4]>0 && sr.includes(parteDe(r[0]))) ? [r[0],r[1],r[2],r[3],0,...r.slice(5)] : r); }
+function sinRevEn(c,tipo){ return ((c&&c.sinRev)||[]).includes(parteDe(tipo)); }
 function computeCasa(casa){
-  const cfg = st.cfg, cat = CAT[casa.tipo]||[], pil = PILOTO[casa.tipo]||{a:60,f:60};
+  const cfg = st.cfg, cat = catCasa(casa), pil = PILOTO[casa.tipo]||{a:60,f:60};
   let totA=0,totF=0,totM=0; const byTipo={};
   for(const r of cat){ const [tipo,code,q,a,f]=r; totA+=q*a; totF+=q*f; totM+=q*m2u(r); (byTipo[tipo] ||= {tipo,tot:0,done:0,n:0,nd:0}); byTipo[tipo].tot+=q*(a+f); byTipo[tipo].n+=q; }
   const fichas = st.fichas.filter(f=>fichaCasas(f).includes(casa.id)).sort((x,y)=>x.fecha<y.fecha?-1:x.fecha>y.fecha?1:(x.creado||0)-(y.creado||0));
@@ -663,7 +668,7 @@ function renderResumen(){
     ${(()=>{let c=0; return R.daily.map(d=>{c+=d.a+d.f; return `<tr><td>${fmtD(d.fecha)}</td><td class="r">${kg(d.a)}</td><td class="r">${fm2(d.fm)}</td><td class="r"><b>${kg(d.a+d.f)}</b></td><td class="r">${nf1.format(d.kgh)}</td><td class="r">${pct(c/R.total)}</td><td class="r">${pct(R.planAt(d.fecha))}</td></tr>`;}).join("");})()}
     </table></div>`:`<div class="empty small">Aún no hay fichas registradas para esta casa.</div>`}
   </div>
-  <details class="panel"><summary>Elementos de la casa (${(CAT[casa.tipo]||[]).length})</summary>
+  <details class="panel"><summary>Elementos de la casa (${catCasa(casa).length})</summary>
     <div class="row" style="margin-top:10px"><input type="text" id="elFilter" placeholder="Filtrar por código o tipo"><select id="elEstado"><option value="">Todos</option><option value="pend">Pendientes</option><option value="est">Solo estructura</option><option value="ok">Terminados</option></select></div>
     <div class="tablewrap" id="elTable" style="margin-top:10px"></div>
   </details>`;
@@ -677,7 +682,7 @@ function renderResumen(){
   };
   const drawEl = () => {
     const q = norm($("elFilter").value), est=$("elEstado").value, ql=$("elFilter").value.toLowerCase();
-    const rows = (CAT[casa.tipo]||[]).filter(([tipo,code,qq,a,f])=>{
+    const rows = catCasa(casa).filter(([tipo,code,qq,a,f])=>{
       const p=R.prod.get(code)||{a:0,o:0}; const done = p.a>=qq && (f<=0||p.o>=qq); const s = done?"ok": p.a>0?"est":"pend";
       if(est && est!==s) return false; return !ql || norm(code).includes(q) || tipo.toLowerCase().includes(ql); });
     $("elTable").innerHTML = `<table class="num"><tr><th>Código</th><th>Tipo</th><th class="r">Cant.</th><th class="r">Kg estructura</th><th class="r">Kg revestimiento</th><th>Estado</th></tr>${rows.map(([tipo,code,qq,a,f])=>{const p=R.prod.get(code)||{a:0,o:0}; const done=p.a>=qq&&(f<=0||p.o>=qq);
@@ -975,7 +980,7 @@ function renderObras(){
   el.innerHTML = `
   <div class="panel" style="display:grid;gap:12px"><h1>Casas en fabricación</h1>
     ${st.casas.length?`<div class="tablewrap"><table class="num"><tr><th>Casa</th><th>N°</th><th>Tipo</th><th>Inicio</th><th>Término comprometido</th><th class="r">Kg total</th><th></th></tr>
-    ${st.casas.map(c=>{ const t=(CAT[c.tipo]||[]).reduce((s,r)=>s+r[2]*(r[3]+r[4]),0); return `<tr><td><b>${esc(c.nombre)}</b></td><td class="mono">${esc(c.numero||"—")}</td><td>${esc(catName(c.tipo))}</td><td>${fmtDY(c.inicio)}</td><td>${c.termino?fmtDY(c.termino):`<span class="muted">Según rendimiento piloto</span>`}</td><td class="r">${kg(t)}</td><td style="white-space:nowrap"><button class="ghost" data-ced="${esc(c.id)}">Editar</button><span data-cdw="${esc(c.id)}"><button class="ghost danger" data-cdel="${esc(c.id)}">Eliminar</button></span></td></tr>`; }).join("")}</table></div>`:`<p class="muted" style="margin:0">Aún no hay casas.</p>`}
+    ${st.casas.map(c=>{ const t=catCasa(c).reduce((s,r)=>s+r[2]*(r[3]+r[4]),0); return `<tr><td><b>${esc(c.nombre)}</b></td><td class="mono">${esc(c.numero||"—")}</td><td>${esc(catName(c.tipo))}</td><td>${fmtDY(c.inicio)}</td><td>${c.termino?fmtDY(c.termino):`<span class="muted">Según rendimiento piloto</span>`}</td><td class="r">${kg(t)}</td><td style="white-space:nowrap"><button class="ghost" data-ced="${esc(c.id)}">Editar</button><span data-cdw="${esc(c.id)}"><button class="ghost danger" data-cdel="${esc(c.id)}">Eliminar</button></span></td></tr>`; }).join("")}</table></div>`:`<p class="muted" style="margin:0">Aún no hay casas.</p>`}
     <h2 id="casaFormT">Nueva casa</h2>
     <div class="form" id="casaForm">
       <label>Nombre<input type="text" id="cNombre" placeholder="Ej: Osorno B1"></label>
@@ -984,6 +989,7 @@ function renderObras(){
       <label>Versión<select id="cEspejo"><option value="0">Normal</option><option value="1">Espejo</option></select></label>
       <label>Fecha de inicio<input type="date" id="cInicio"></label>
       <label>Término comprometido (opcional)<input type="date" id="cTermino"></label>
+      <fieldset id="cSinRev" style="grid-column:1/-1;border:1px solid var(--line);border-radius:var(--r);padding:6px 10px"><legend class="small muted">Partes que no se revisten (solicitud de obra)</legend>${PARTES.map(g=>`<label style="display:inline-flex;gap:4px;align-items:center;margin-right:12px"><input type="checkbox" value="${esc(g)}">${esc(g)}</label>`).join("")}</fieldset>
     </div>
     <div class="row"><span class="grow small muted">Sin término comprometido, el plan se calcula con el rendimiento piloto del tipo de casa.</span><button id="cCancel" hidden>Cancelar</button><button class="pri" id="cSave">Agregar casa</button></div>
   </div>
@@ -1005,9 +1011,9 @@ function renderObras(){
   </div>`;
   let editing=null;
   $("cSave").onclick=async()=>{ const nombre=$("cNombre").value.trim(); if(!nombre){ toast("Escribe el nombre de la casa"); return; }
-    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, espejo:$("cEspejo").value==="1", inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
+    const doc={nombre, numero:$("cNumero").value.trim().toUpperCase(), tipo:$("cTipo").value, espejo:$("cEspejo").value==="1", sinRev:[...el.querySelectorAll("#cSinRev input:checked")].map(x=>x.value), inicio:$("cInicio").value||null, termino:$("cTermino").value||null};
     try{ if(editing) await st.db.collection("casas").doc(editing).update(doc); else { doc.creado=Date.now(); const ref=await st.db.collection("casas").add(doc); st.casaId=ref.id; saveSel(); } toast(editing?"Casa actualizada":"Casa agregada"); }catch(e){ toast("No se pudo guardar: "+(e.message||e.code)); } };
-  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cEspejo").value=esEspejo(c)?"1":"0"; $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
+  el.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const c=st.casas.find(x=>x.id===b.dataset.ced); editing=c.id; $("casaFormT").textContent="Editar "+c.nombre; $("cNombre").value=c.nombre; $("cNumero").value=c.numero||""; $("cTipo").value=c.tipo; $("cEspejo").value=esEspejo(c)?"1":"0"; el.querySelectorAll("#cSinRev input").forEach(x=>x.checked=(c.sinRev||[]).includes(x.value)); $("cInicio").value=c.inicio||""; $("cTermino").value=c.termino||""; $("cSave").textContent="Guardar cambios"; $("cCancel").hidden=false; $("cNombre").focus(); });
   $("cCancel").onclick=renderObras;
   el.querySelectorAll("[data-cdel]").forEach(b=>b.onclick=()=>{ const id=b.dataset.cdel; const n=st.fichas.filter(f=>fichaCasas(f).includes(id)).length; const w=el.querySelector(`[data-cdw="${CSS.escape(id)}"]`);
     w.innerHTML = n? `<span class="small">Tiene ${n} ficha${n>1?"s":""}; elimínalas primero.</span>` : `<span class="small">¿Eliminar?</span> <button class="ghost danger" data-ok>Sí</button><button class="ghost" data-no>No</button>`;
@@ -1455,7 +1461,7 @@ const PARTES=["Escalera","1er piso","Entrepiso","2do piso","Cerchas","Cubierta"]
 function parteDe(tipo){ const t=String(tipo||"").toLowerCase(); if(/cercha|front/.test(t)) return "Cerchas"; if(/techumbre|cubierta/.test(t)) return "Cubierta"; if(/sobretabique/.test(t)) return "2do piso"; return grupoDe(tipo); }
 function avancePartes(R){
   const P=new Map();
-  for(const r of (CAT[R.casa.tipo]||[])){ const [tipo,code,q,a,f]=r; if(noSumaKg(tipo) || a+f<=0) continue; const g=parteDe(tipo);
+  for(const r of catCasa(R.casa)){ const [tipo,code,q,a,f]=r; if(noSumaKg(tipo) || a+f<=0) continue; const g=parteDe(tipo);
     const o=P.get(g)||P.set(g,{g,ta:0,tf:0,da:0,df:0,tm:0,dm:0,n:0}).get(g); const pr=R.prod.get(code)||{a:0,o:0}, mu=m2u(r);
     o.ta+=q*a; o.tf+=q*f; o.da+=Math.min(q,pr.a||0)*a; o.df+=Math.min(q,pr.o||0)*f; o.tm+=q*mu; o.dm+=Math.min(q,pr.o||0)*mu; o.n+=q; }
   return P;
@@ -1491,7 +1497,7 @@ function renderPizarra(Rs){
       <tr><th class="f">Casa</th><th class="c t">Tipo</th><th class="c t">Término</th>${cols.map(g=>`<th class="c">${esc(g)}</th>`).join("")}<th class="c">Total</th></tr>
       ${Rs.map((R,ri)=>{ const P=Ps[ri]; return `<tr><th class="f"><a href="#casas" data-pz="${esc(R.casa.id)}" title="${esc(R.casa.nombre)}">${esc(R.casa.numero||R.casa.nombre)}</a></th><td class="c t"><span class="pz-tip" title="${esc(tipologiaNom(R.casa))}">${tipologia(R.casa)}</span></td><td class="c t">${terminoCelda(R)}</td>${cols.map(g=>{ const o=P.get(g); if(!o) return `<td class="c muted">—</td>`;
         const vA=o.ta>0?o.da/o.ta:0, vM=o.tm>0?o.dm/o.tm:0;
-        return `<td class="c"><div class="pz-cell">${marca(o.da,o.ta,"var(--armado)","Armado","kg")}${marca(o.dm,o.tm,"var(--forrado)","Revestimiento","m²")}${envioMarca(R,g)}</div><div class="bar" style="height:3px;margin-top:4px" title="Armado ${pct(vA)} de ${kg(o.ta)} kg"><i style="width:${vA*100}%;background:var(--armado)"></i></div>${o.tm>0?`<div class="bar" style="height:3px;margin-top:2px" title="Revestimiento ${pct(vM)} de ${fm2(o.tm)} m²"><i style="width:${vM*100}%;background:var(--forrado)"></i></div>`:""}</td>`; }).join("")}<td class="c"><b class="num">${pct(R.avance)}</b></td></tr>`; }).join("")}
+        return `<td class="c"><div class="pz-cell">${marca(o.da,o.ta,"var(--armado)","Armado","kg")}${(R.casa.sinRev||[]).includes(g)&&o.tm<=0?`<span class="pz-m na" title="Revestimiento: no se hace por solicitud de obra">–</span>`:marca(o.dm,o.tm,"var(--forrado)","Revestimiento","m²")}${envioMarca(R,g)}</div><div class="bar" style="height:3px;margin-top:4px" title="Armado ${pct(vA)} de ${kg(o.ta)} kg"><i style="width:${vA*100}%;background:var(--armado)"></i></div>${o.tm>0?`<div class="bar" style="height:3px;margin-top:2px" title="Revestimiento ${pct(vM)} de ${fm2(o.tm)} m²"><i style="width:${vM*100}%;background:var(--forrado)"></i></div>`:""}</td>`; }).join("")}<td class="c"><b class="num">${pct(R.avance)}</b></td></tr>`; }).join("")}
     </table></div>
   </div>`;
 }
@@ -1544,7 +1550,7 @@ function renderCasas(){
   <div class="headline"><h1>Avance por casa</h1><span class="meta">${Rs.length} casa${Rs.length===1?"":"s"} · abre cada casa para ver el listado de tabiques</span></div>
   ${viejas.length?`<div class="row" style="gap:10px"><button class="ghost small" id="pzViejas">${st.ocultarViejas?`Mostrar ${viejas.length} casa${viejas.length===1?"":"s"} terminada${viejas.length===1?"":"s"} hace más de 2 semanas`:`Ocultar casas terminadas hace más de 2 semanas (${viejas.length})`}</button><span class="small muted">${st.ocultarViejas?`Ocultas: ${viejas.map(R=>esc(R.casa.numero||R.casa.nombre)).join(", ")}`:""}</span></div>`:""}
   ${renderPizarra(Rs)}
-  ${Rs.map(R=>{ const cat=(CAT[R.casa.tipo]||[]).filter(r=>!noSumaKg(r[0])); const cnt={ok:0,forro:0,pend:0}; for(const r of cat) cnt[elemEstado(R,r).k]+=r[2];
+  ${Rs.map(R=>{ const cat=catCasa(R.casa).filter(r=>!noSumaKg(r[0])); const cnt={ok:0,forro:0,pend:0}; for(const r of cat) cnt[elemEstado(R,r).k]+=r[2];
     const status = R.avance>=1 ? `<span class="chip good">Terminada</span>` : R.retraso>0.05 ? `<span class="chip crit">Atrasada ${pct(R.retraso)}</span>` : R.retraso>0.005 ? `<span class="chip warn">Leve atraso ${pct(R.retraso)}</span>` : `<span class="chip good">Al día</span>`;
     return `<details class="panel casa" data-casa="${esc(R.casa.id)}"${st.openCasas.has(R.casa.id)?" open":""}>
       <summary style="list-style:none;display:grid;gap:10px">
@@ -1558,12 +1564,12 @@ function renderCasas(){
     </details>`; }).join("")}`;
   const draw=(det,R)=>{
     const box=det.querySelector(".tabiques"); const f=st.tabFiltro||{q:"",e:""};
-    const cat=(CAT[R.casa.tipo]||[]).filter(r=>!noSumaKg(r[0])); const q=norm(f.q), ql=f.q.toLowerCase();
+    const cat=catCasa(R.casa).filter(r=>!noSumaKg(r[0])); const q=norm(f.q), ql=f.q.toLowerCase();
     const rows=cat.filter(r=>{ const s=elemEstado(R,r).k; if(f.e && f.e!==s) return false; return !ql || norm(r[1]).includes(q) || r[0].toLowerCase().includes(ql); });
     box.innerHTML=`<div class="row"><input type="text" data-f="q" placeholder="Filtrar por código o tipo" value="${esc(f.q)}"><select data-f="e"><option value="">Todos</option><option value="ok"${f.e==="ok"?" selected":""}>Fabricados</option><option value="forro"${f.e==="forro"?" selected":""}>Falta revestimiento</option><option value="pend"${f.e==="pend"?" selected":""}>Pendientes</option></select><span class="small muted">${rows.length} de ${cat.length}</span></div>
     <div class="tablewrap" style="margin-top:8px"><table class="num"><tr><th>Código</th><th>Tipo</th><th class="r">Cant.</th><th class="r">Kg estructura</th><th class="r">m² revestimiento</th><th>Estado</th><th>Estructura</th><th>Revestimiento</th></tr>
     ${rows.map(r=>{ const E=elemEstado(R,r); const [tipo,code,qq,a,fk]=r; const raw=(RAWCAT[R.casa.tipo]||[]).find(x=>x[1]===code);
-      return `<tr><td class="mono">${esc(code)}</td><td>${esc(tipo)}</td><td class="r">${qq}</td><td class="r">${nf1.format(a*qq)}</td><td class="r">${fk>0?fm2(m2u(r)*qq):raw&&raw[4]>0?`<span class="muted" title="No se hace en taller">no aplica</span>`:"—"}</td><td>${E.chip}</td><td class="small">${E.p.fa?fmtD(E.p.fa):""}</td><td class="small">${E.p.fo?fmtD(E.p.fo):""}</td></tr>`; }).join("")}
+      return `<tr><td class="mono">${esc(code)}</td><td>${esc(tipo)}</td><td class="r">${qq}</td><td class="r">${nf1.format(a*qq)}</td><td class="r">${fk>0?fm2(m2u(r)*qq):raw&&raw[4]>0&&sinRevEn(R.casa,tipo)?`<span class="muted" title="No se reviste por solicitud de obra">no se reviste</span>`:raw&&raw[4]>0?`<span class="muted" title="No se hace en taller">no aplica</span>`:"—"}</td><td>${E.chip}</td><td class="small">${E.p.fa?fmtD(E.p.fa):""}</td><td class="small">${E.p.fo?fmtD(E.p.fo):""}</td></tr>`; }).join("")}
     </table></div>`;
     box.querySelectorAll("[data-f]").forEach(inp=>inp.addEventListener(inp.tagName==="SELECT"?"change":"input",()=>{ st.tabFiltro={...f,[inp.dataset.f]:inp.value}; const pos=inp.selectionStart; draw(det,R); const ni=box.querySelector(`[data-f="${inp.dataset.f}"]`); ni.focus(); if(ni.setSelectionRange&&pos!=null) ni.setSelectionRange(pos,pos); }));
   };
